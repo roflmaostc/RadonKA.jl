@@ -20,8 +20,8 @@ end
 
 # handle 2D
 function radon(img::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
-        geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2), μ=nothing) where {T, T2}
-    view(radon(reshape(img, (size(img)..., 1)), angles; geometry, μ), :, :, 1)
+        geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2), μ=nothing, fast=false) where {T, T2}
+    view(radon(reshape(img, (size(img)..., 1)), angles; geometry, μ, fast), :, :, 1)
 end
 
 
@@ -56,6 +56,12 @@ In practice there is a slight difference because we calculate the attenuation di
 This corresponds to a parallel Radon transform. 
 See `?RadonGeometries` for a full list of geometries. There is also the very flexible `RadonFlexibleCircle`.
 
+## `fast=false` - Specialized implementation
+If `true`, use a specialized implementation which evaluates the same operator but is considerably faster, especially on GPUs.
+It supports all options of this function. The results are identical up to rounding errors, which are smaller on average
+for `Float32`.
+Rays exactly on the boundary between two pixels are assigned to the pixel with the higher index.
+It requires extra memory, equivalent to about 8 slices of `I` (16 if `μ` is an array).
 
 
 See also [`backproject`](@ref).
@@ -122,7 +128,10 @@ julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2, [2,1,0,1,2]))
 """
 function radon(img::AbstractArray{T, 3}, angles_T::AbstractVector;
         geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2),
-        μ=nothing) where  {T}
+        μ=nothing, fast=false) where  {T}
+    if fast
+        return _radon_fast(img, angles_T, geometry, μ)
+    end
     return _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector, geometry, μ)
 end
 

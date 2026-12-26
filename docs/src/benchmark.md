@@ -10,6 +10,32 @@ Tested on a AMD Ryzen 9 5900X 12-Core Processor with 24 Threads and a NVIDIA GeF
 |3D sample - Radon              |7.4s           |0.28s              |9.01s       |N/A        |1.12s      |0.062s          |
 |3D sample - Backprojection     |7.9s           |0.53s              |3.24s       |N/A        |N/A        |0.063s          |
 
+## Specialized implementation `fast=true`
+`radon` and `backproject` offer the keyword `fast=true` which evaluates the same operator with a specialized implementation.
+Those benchmarks were done with Julia 1.13.5 and CUDA.jl 6.4 on the same hardware, 500 angles and `Float32`.
+The columns show the time of the default and the specialized implementation.
+
+| CUDA (RTX 3060)                 | Radon                    | Backprojection            |
+|---------------------------------|--------------------------|---------------------------|
+|(1920, 1920), parallel           |77ms → 9.5ms (8.1x)       |556ms → 8.3ms (67x)        |
+|(1920, 1920), parallel, `μ` const|79ms → 11ms (7.1x)        |553ms → 19ms (28x)         |
+|(1920, 1920), parallel, `μ` array|544ms → 65ms (8.4x)       |996ms → 162ms (6.2x)       |
+|(1920, 1920), flexible           |51ms → 10ms (5.0x)        |497ms → 109ms (4.6x)       |
+|(512, 512, 100), parallel           |255ms → 28ms (9.2x)    |634ms → 39ms (16x)         |
+|(512, 512, 100), parallel, `μ` const|307ms → 32ms (9.6x)    |641ms → 57ms (11x)         |
+|(512, 512, 100), parallel, `μ` array|618ms → 84ms (7.4x)    |959ms → 537ms (1.8x)       |
+|(512, 512, 100), flexible           |278ms → 30ms (9.3x)    |735ms → 393ms (1.9x)       |
+
+| CPU (24 threads)                | Radon                    | Backprojection            |
+|---------------------------------|--------------------------|---------------------------|
+|(1920, 1920), parallel           |1.16s → 0.20s (5.7x)      |1.47s → 0.23s (6.4x)       |
+|(1920, 1920), parallel, `μ` const|1.80s → 1.05s (1.7x)      |2.34s → 1.74s (1.3x)       |
+|(1920, 1920), flexible           |1.32s → 0.24s (5.5x)      |1.72s → 0.58s (3.0x)       |
+|(512, 512, 100), parallel           |7.85s → 0.40s (20x)    |8.26s → 0.96s (8.6x)       |
+|(512, 512, 100), parallel, `μ` const|11.9s → 2.14s (5.5x)   |13.8s → 4.04s (3.4x)       |
+|(512, 512, 100), flexible           |8.80s → 0.45s (19x)    |9.33s → 4.13s (2.3x)       |
+
+The backprojection is the fastest for equally spaced rays of `RadonParallelCircle` without an absorption array because then no atomic operations are required.
 
 
 ## RadonKA.jl
