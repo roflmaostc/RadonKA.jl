@@ -253,4 +253,119 @@ using Zygote
         end
     end
 
+    @testset "Fast mode" begin
+        # Multiples of π/2 are tested separately. In Float64 they are not exactly parallel to an axis and
+        # rounding errors of the reference decide whether the last pixel is included.
+        angles = [0.3, 0, 1.2, 2.2, π / 4, 4.0, 5.1, 1e-3, 6.2]
+
+        @testset "Same as reference: N=$N, Nz=$Nz" for N in [4, 5, 16, 33], Nz in [1, 3, 5]
+            r = (N - 1) ÷ 2
+            array = randn((N, N, Nz))
+            weights = randn(2r + 1)
+            geometries = [RadonParallelCircle(N, -r:r),
+                          RadonParallelCircle(N, -r:r, weights),
+                          RadonParallelCircle(N, r:-1:-r, weights),
+                          # different sampling
+                          RadonParallelCircle(N, range(-r + 0.013, r - 0.02, 4r)),
+                          RadonParallelCircle(N, range(-r + 0.013, r - 0.02, max(2, r ÷ 2))),
+                          RadonParallelCircle(N, collect(range(-r + 0.013, r - 0.02, 3r))),
+                          RadonParallelCircle(N, [0.3]),
+                          RadonParallelCircle(N, -1:1),
+                          # not equidistant
+                          RadonParallelCircle(N, r .* sin.(range(-1.5, 1.4, 2r + 1)), weights),
+                          RadonFlexibleCircle(N, -r:r, 0.37 .* (-r:r)),
+                          RadonFlexibleCircle(N, -r:r, zeros(2r + 1), weights),
+                          RadonFlexibleCircle(N, -r:r, 0.9 .* (r:-1:-r))]
+            for geometry in geometries, μ in [nothing, 0.07, 0.2 .* rand(N, N, Nz)]
+                sinogram = radon(array, angles; geometry, μ)
+                @test radon(array, angles; geometry, μ, fast=true) ≈ sinogram
+                y = randn(size(sinogram))
+                @test backproject(y, angles; geometry, μ, fast=true) ≈ backproject(y, angles; geometry, μ)
+            end
+        end
+
+        @testset "Float32 is as accurate as reference" begin
+            N = 200
+            array = rand(Float32, N, N, 2)
+            angles_32 = Float32.(range(0.01, 6, 50))
+            for μ in [nothing, 0.01f0]
+                truth = radon(Float64.(array), Float64.(angles_32); μ)
+                sinogram = radon(array, angles_32; μ, fast=true)
+                @test eltype(sinogram) == Float32
+                @test sum(abs, sinogram .- truth) ≤ 1.1 * sum(abs, radon(array, angles_32; μ) .- truth)
+
+                y = rand(Float32, size(sinogram))
+                truth = backproject(Float64.(y), Float64.(angles_32); μ)
+                img = backproject(y, angles_32; μ, fast=true)
+                @test eltype(img) == Float32
+                @test sum(abs, img .- truth) ≤ 1.1 * sum(abs, backproject(y, angles_32; μ) .- truth)
+            end
+        end
+
+        @testset "Multiples of π/2" begin
+            for T in [Float32, Float64], N in [5, 33], μ in [nothing, 0.1], h in [-(N - 1)÷2:(N-1)÷2, (-(N - 1)÷2+1:(N-1)÷2-1) .+ 0.3]
+                geometry = RadonParallelCircle(N, h)
+                array = rand(T, N, N)
+                y = rand(T, length(h), 1)
+                for (angle, rot) in [(π / 2, rotr90), (π, rot180), (3π / 2, rotl90), (2π, identity)]
+                    @test radon(array, T[angle]; geometry, μ, fast=true) ≈ radon(rot(array), T[0]; geometry, μ)
+                    @test rot(backproject(y, T[angle]; geometry, μ, fast=true)) ≈ backproject(y, T[0]; geometry, μ)
+                end
+            end
+        end
+
+        @testset "Rays on grid lines" begin
+            for T in [Float32, Float64], N in [10, 11]
+                geometry = RadonParallelCircle(N, [-1.5, -0.5, 0.5, 1.5])
+                array = rand(T, N, N)
+                sinogram = radon(array, T[0, π / 2, π, 3π / 2]; geometry, fast=true)
+                @test sinogram[:, 1] ≈ radon(array, T[0]; geometry)[:, 1]
+                @test all(>(0), sinogram)
+                y = rand(T, 4, 4)
+                img = backproject(y, T[0, π / 2, π, 3π / 2]; geometry, fast=true)
+                @test sum(sinogram .* y) ≈ sum(img .* array)
+            end
+        end
+
+        @testset "API" begin
+            x = randn((8, 8, 4))
+            angles = [0, 0.3, 1.2]
+            y = randn((7, 3))
+            @test radon(x[:, :, 1], angles, fast=true) ≈ radon(x[:, :, 1], angles)
+            @test backproject(y, angles, fast=true) ≈ backproject(y, angles)
+            @test backproject_filtered(y, angles, fast=true) ≈ backproject_filtered(y, angles)
+            @test backproject_filtered(y, angles, filter=ones(7), fast=true) ≈ backproject_filtered(y, angles, filter=ones(7))
+            @test radon(x[:, :, 1], angles, μ=0.1 .* ones(8, 8), fast=true) ≈ radon(x[:, :, 1], angles, μ=0.1 .* ones(8, 8))
+
+            # views, integers and complex numbers
+            @test radon(view(x, :, :, 2:3), angles, fast=true) ≈ radon(x[:, :, 2:3], angles)
+            @test radon(backproject(y, angles, fast=true), angles, fast=true) ≈ radon(collect(backproject(y, angles)), angles)
+            @test radon(ones(Int, 8, 8), angles, fast=true) ≈ radon(ones(8, 8), angles)
+            z = randn(ComplexF64, (8, 8))
+            @test radon(z, angles, fast=true) ≈ radon(real(z), angles) .+ 1im .* radon(imag(z), angles)
+
+            @test size(radon(x, Float64[], fast=true)) == (7, 0, 4)
+            @test backproject(zeros(7, 0, 4), Float64[], fast=true) == zeros(8, 8, 4)
+            @test_throws DimensionMismatch radon(x, angles, μ=ones(8, 8), fast=true)
+            @test_throws DimensionMismatch backproject(randn((7, 3, 4)), angles, μ=ones(8, 8), fast=true)
+            @test_throws AssertionError backproject(y, [0, 1], fast=true)
+        end
+
+        @testset "Gradients" begin
+            no_tangent(x) = x ⊢ ChainRulesTestUtils.NoTangent()
+            for N in [5, 10], Nz in [1, 2]
+                x = randn((N, N, Nz))
+                r = (N - 1) ÷ 2
+                for geometry in [RadonParallelCircle(N, -r:r), RadonFlexibleCircle(N, -r:r, 0 .* (-r:r), -r:r)],
+                    μ in [nothing, 0.1, rand(N, N, Nz)]
+                    args = no_tangent.(([0, π / 4, 2π, 0.1, 2.0], geometry, μ))
+                    test_rrule(RadonKA._radon_fast, x, args...)
+                    test_rrule(RadonKA._backproject_fast, randn((2r + 1, 5, Nz)), args...)
+                end
+            end
+            x = randn((10, 10))
+            loss(x; fast) = sum(abs2, radon(x, [0, 0.3, 2.0]; fast))
+            @test Zygote.gradient(x -> loss(x, fast=true), x)[1] ≈ Zygote.gradient(x -> loss(x, fast=false), x)[1]
+        end
+    end
 end

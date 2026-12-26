@@ -2,8 +2,8 @@ export backproject
 
 # handle 2D
 function backproject(sinogram::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
-        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing) where {T, T2}
-    view(backproject(reshape(sinogram, (size(sinogram)..., 1)), angles; geometry, μ), :, :, 1)
+        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing, fast=false) where {T, T2}
+    view(backproject(reshape(sinogram, (size(sinogram)..., 1)), angles; geometry, μ, fast), :, :, 1)
 end
 
 
@@ -12,6 +12,10 @@ end
 
 Conceptually the adjoint operation of [`radon`](@ref). Intuitively, the `backproject` smears rays back into the space.
 See also [`radon`](@ref).
+
+With `fast=true` a specialized and faster implementation is used, see [`radon`](@ref). The speed-up is the highest for
+equally spaced rays of [`RadonParallelCircle`](@ref) if `μ` is not an array. In all other cases atomic operations are
+required and the extra memory is equivalent to up to 64 slices (128 if `μ` is an array).
 
 For filtered backprojection see [`backproject_filtered`](@ref).
 
@@ -48,7 +52,10 @@ julia> backproject(arr, [0], geometry=RadonFlexibleCircle(10, [-3, 3], [0,0]))
 ```
 """
 function backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector;
-        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing) where {T}
+        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing, fast=false) where {T}
+    if fast
+        return _backproject_fast(sinogram, angles_T, geometry, μ)
+    end
     return _backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector, geometry, μ)
 end
 

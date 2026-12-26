@@ -12,6 +12,7 @@ include("utils.jl")
 include("radon.jl")
 include("backproject.jl")
 include("backproject_filtered.jl")
+include("fast.jl")
 
 
 # PrecompileTools
@@ -31,6 +32,9 @@ include("backproject_filtered.jl")
         backproject(r, Float32.(angles), μ=0.1f0) 
         r = radon(img, angles, μ=0.1) 
         backproject(r, angles, μ=0.1) 
+
+        r = radon(Float32.(img), Float32.(angles), fast=true) 
+        backproject(r, Float32.(angles), fast=true) 
     end
 end
 
