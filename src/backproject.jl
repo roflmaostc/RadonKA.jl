@@ -61,6 +61,8 @@ function _backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector,
         @assert size(sinogram, 1) == size(geometry.out_height, 1)
     end
 
+    _check_μ_size(μ, geometry.N, size(sinogram, 3))
+
     backend = KernelAbstractions.get_backend(sinogram)
  
     # angles_T might be a normal vector instead of Cuvector. fix it. 

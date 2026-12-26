@@ -88,6 +88,20 @@ using Zygote
     end
 
 
+    @testset "Wrong size of absorption array" begin
+        array = ones((16, 16, 3))
+        sinogram = ones((15, 2, 3))
+        angles = [0, 0.3]
+        for sz in [(16, 16), (8, 8), (16, 16, 1), (15, 15, 3), (16, 16, 4)]
+            @test_throws DimensionMismatch radon(array, angles, μ=ones(sz))
+            @test_throws DimensionMismatch backproject(sinogram, angles, μ=ones(sz))
+        end
+        @test size(radon(array, angles, μ=ones((16, 16, 3)))) == (15, 2, 3)
+        @test size(backproject(sinogram, angles, μ=ones((16, 16, 3)))) == (16, 16, 3)
+        @test size(radon(array[:, :, 1], angles, μ=ones((16, 16)))) == (15, 2)
+        @test size(backproject(sinogram[:, :, 1], angles, μ=ones((16, 16)))) == (16, 16)
+    end
+
     @testset "Compare with theoretical radon" begin
 
         array = zeros((16, 16,1))
