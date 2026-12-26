@@ -18,6 +18,8 @@ Reconstruct the image from the `sinogram` using the filtered backprojection algo
 
 * `filter=nothing`: The filter to be applied in Fourier space. If `nothing`, a ramp filter is used. `filter` should be a 1D array of the same length as the sinogram.
 
+The filter assumes parallel rays, there are no additional weights for fan beams.
+
 See [`radon`](@ref) for the explanation of the keyword arguments
 """
 function backproject_filtered(sinogram::AbstractArray{T}, θs::AbstractVector;
@@ -28,21 +30,20 @@ end
 
 
 function _backproject_filtered(sinogram, θs, geometry, μ, filter::Nothing, ::Type{T}) where {T}
-    filter = similar(sinogram, (size(sinogram, 1),))
-    filter .= rr(T, (size(sinogram, 1), )) 
-
-    p = plan_fft(sinogram, (1,))
-    sinogram = real(inv(p) * (p * sinogram .* ifftshift(filter)))
-    return backproject(sinogram, θs; geometry, μ)
+    return backproject(_filter_sinogram(sinogram, _ramp_filter(T, size(sinogram, 1))), θs; geometry, μ)
 end
-
 
 function _backproject_filtered(sinogram, θs, geometry, μ, filter::AbstractArray, ::Type{T}) where {T}
-    p = plan_fft(sinogram, (1,))
-    # filter might be a normal vector or a range whereas the sinogram is a CuArray. fix it.
-    filter_device = similar(sinogram, eltype(filter), size(filter))
-    filter_device .= typeof(filter_device)(filter)
-    filter = filter_device
-    sinogram = real(inv(p) * (p * sinogram .* ifftshift(filter)))
-    return backproject(sinogram, θs; geometry, μ)
+    return backproject(_filter_sinogram(sinogram, filter), θs; geometry, μ)
 end
+
+_ramp_filter(::Type{T}, n) where T = collect(rr(T, (n,)))
+
+# multiplies the Fourier transform along the first dimension with the filter
+function _filter_sinogram(sinogram::AbstractArray, filter::AbstractVector)
+    p = plan_fft(sinogram, (1,))
+    return real(inv(p) * (p * sinogram .* ifftshift(_filter_to_device(sinogram, filter))))
+end
+
+# filter might be a normal vector or a range whereas the sinogram is a CuArray
+_filter_to_device(sinogram, filter) = copyto!(similar(sinogram, eltype(filter), size(filter)), collect(filter))

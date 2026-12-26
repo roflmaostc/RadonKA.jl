@@ -3,7 +3,7 @@ export radon
 # handle 2D
 function radon(img::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
         geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2), μ=nothing) where {T, T2}
-    view(radon(reshape(img, (size(img)..., 1)), angles; geometry, μ), :, :, 1)
+    dropdims(radon(reshape(img, (size(img)..., 1)), angles; geometry, μ); dims=3)
 end
 
 
@@ -50,7 +50,7 @@ that such a diagonal travels a longer distance through the pixel.
 julia> arr = zeros((4,4)); arr[3,3] = 1;
 
 julia> radon(arr, [0, π/4, π/2])
-3×3 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+3×3 Matrix{Float64}:
  0.0  0.0      0.0
  1.0  1.41421  1.0
  0.0  0.0      0.0
@@ -68,7 +68,7 @@ julia> array = ones((6,6))
  1.0  1.0  1.0  1.0  1.0  1.0
 
 julia> radon(array, [0])
-5×1 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+5×1 Matrix{Float64}:
  1.0
  3.7320508075688767
  5.0
@@ -76,7 +76,7 @@ julia> radon(array, [0])
  1.0
 
 julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2))
-5×1 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+5×1 Matrix{Float64}:
  1.0
  3.7320508075688767
  5.0
@@ -84,7 +84,7 @@ julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2))
  1.0
 
 julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2:2))
-3×1 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+3×1 Matrix{Float64}:
  1.0
  5.0
  1.0
@@ -95,7 +95,7 @@ julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2:2))
 julia> array = ones((6,6));
 
 julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2, [2,1,0,1,2]))
-5×1 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+5×1 Matrix{Float64}:
  2.0
  3.7320508075688767
  0.0
@@ -154,14 +154,3 @@ _radon(img::AbstractArray{<:Complex, 3}, angles::AbstractVector, geometry::Radon
 # coordinates, angles and results are not integers
 _radon(img::AbstractArray{<:Integer, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) =
     _radon(float.(img), angles, geometry, μ)
-
-# define adjoint rules
-function ChainRulesCore.rrule(::typeof(_radon), array::AbstractArray, angles,
-                              geometry, μ) 
-    res = _radon(array, angles, geometry, μ)
-    function pb_radon(ȳ)
-        ad = _backproject(unthunk(ȳ), angles, geometry, μ)
-        return NoTangent(), ad, NoTangent(), NoTangent(), NoTangent()
-    end
-    return res, pb_radon 
-end

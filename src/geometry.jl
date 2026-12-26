@@ -132,7 +132,7 @@ julia> array = ones((2, 4));
 julia> geometry = RadonParallelRectangle((2, 4), -2:1);
 
 julia> radon(array, [0, π/2]; geometry)
-4×2 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+4×2 Matrix{Float64}:
  2.0  0.0
  2.0  0.0
  2.0  4.0

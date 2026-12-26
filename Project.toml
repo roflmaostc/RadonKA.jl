@@ -11,21 +11,44 @@ IndexFunArrays = "613c443e-d742-454e-bfc6-1d7f8dd76566"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 
+[weakdeps]
+EnzymeCore = "f151be2c-9106-41f4-ab19-57ee4f262869"
+ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
+ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
+
+[extensions]
+RadonKAEnzymeCoreExt = "EnzymeCore"
+RadonKAForwardDiffExt = "ForwardDiff"
+RadonKAMooncakeExt = "Mooncake"
+RadonKAReverseDiffExt = "ReverseDiff"
+
 [compat]
 Atomix = "1"
 ChainRulesCore = "1"
+EnzymeCore = "0.8"
 FFTW = "1.7, 1.8"
+ForwardDiff = "0.10, 1"
 IndexFunArrays = "0.2"
 KernelAbstractions = "0.9"
+Mooncake = "0.5"
 PrecompileTools = "1.2"
+ReverseDiff = "1"
 julia = "1"
 
 [extras]
 ChainRulesTestUtils = "cdddcdb0-9152-4a09-a978-84456f9df70a"
+DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
+Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 FiniteDifferences = "26cc04aa-876d-5657-8c51-4c34ba976000"
+ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 JLArrays = "27aeb0d3-9eb9-45fb-866b-73c2ecf80fcb"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
+ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 
 [targets]
-test = ["Test", "FiniteDifferences", "Zygote", "ChainRulesTestUtils", "JLArrays"]
+test = ["Test", "FiniteDifferences", "Zygote", "ChainRulesTestUtils", "JLArrays", "DifferentiationInterface", "Enzyme", "ForwardDiff", "LinearAlgebra", 
+        "Mooncake", "ReverseDiff"]

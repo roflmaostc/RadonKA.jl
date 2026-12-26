@@ -16,6 +16,7 @@ include("reference.jl")
 include("rays.jl")
 include("pixels.jl")
 include("pixels_flexible.jl")
+include("chainrules.jl")
 
 
 # PrecompileTools

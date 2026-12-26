@@ -3,7 +3,7 @@ export backproject
 # handle 2D
 function backproject(sinogram::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
         geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing) where {T, T2}
-    view(backproject(reshape(sinogram, (size(sinogram)..., 1)), angles; geometry, μ), :, :, 1)
+    dropdims(backproject(reshape(sinogram, (size(sinogram)..., 1)), angles; geometry, μ); dims=3)
 end
 
 
@@ -26,7 +26,7 @@ julia> arr = zeros((5,2)); arr[2,:] .= 1; arr[4, :] .= 1
  1.0
 
 julia> backproject(arr, [0, π/2])
-6×6 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+6×6 Matrix{Float64}:
  0.0  0.0  0.0       0.0  0.0       0.0
  0.0  0.0  0.0       0.0  0.0       0.0
  0.0  0.0  2.0       1.0  2.0       0.732051
@@ -37,7 +37,7 @@ julia> backproject(arr, [0, π/2])
 julia> arr = ones((2,1)); 
 
 julia> backproject(arr, [0], geometry=RadonFlexibleCircle(10, [-3, 3], [0,0]))
-10×10 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
+10×10 Matrix{Float64}:
  0.0  0.0  0.0       0.0       …  0.0        0.0       0.0       0.0
  0.0  0.0  0.0       0.0          0.0        0.0       0.0       0.0
  0.0  0.0  0.0       0.0          0.335172   0.0       0.0       0.0
@@ -122,14 +122,3 @@ _backproject(sinogram::AbstractArray{<:Complex, 3}, angles::AbstractVector, geom
 # coordinates, angles and results are not integers
 _backproject(sinogram::AbstractArray{<:Integer, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) =
     _backproject(float.(sinogram), angles, geometry, μ)
-
-# define adjoint rules
-function ChainRulesCore.rrule(::typeof(_backproject), array::AbstractArray, angles,
-                              geometry, μ) 
-    res = _backproject(array, angles, geometry, μ)
-    function pb_backproject(ȳ)
-        ad = _radon(unthunk(ȳ), angles, geometry, μ)
-        return NoTangent(), ad, NoTangent(), NoTangent(), NoTangent()
-    end
-    return res, pb_backproject 
-end

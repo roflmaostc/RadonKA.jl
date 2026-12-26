@@ -1,6 +1,6 @@
 # RadonKA.jl
 A simple and fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
-It offers multithreading and CUDA support. For parallel beams and 3D arrays it is about twice as fast on a GPU as torch-radon, the fastest of the other libraries we tested. See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark).
+It offers multithreading and CUDA support, and is **faster than all other libraries we tested** for 3D arrays with parallel beams, see [Performance](#performance).
 
 #### ⚠️ This package is still very young. I would be happy to receive any feedback or if we can improve anything, just open an issue! ⚠️
 
@@ -18,9 +18,26 @@ It offers multithreading and CUDA support. For parallel beams and 3D arrays it i
 * [x] attenuated `radon` and `backproject`, see the parameter `μ` and this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
 * [x] different weights for each ray
 * [x] runs on CPUs and GPUs, based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
-* [x] `radon` and `backproject` are exact adjoints and have registered rules in ChainRulesCore.jl, hence they are compatible with automatic differentiation
+* [x] `radon` and `backproject` are exact adjoints and support automatic differentiation with Zygote, Enzyme, Mooncake, ForwardDiff, ReverseDiff and [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), see the [tutorial](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial/#Automatic-differentiation)
 * [x] high performance, see the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark)
 * [x] simple and extensible API
+
+# Performance
+RadonKA.jl is faster than all of these libraries for 3D arrays with parallel beams. This is the speed-up of RadonKA.jl:
+
+| | Hardware | Radon | Backprojection |
+|:---|:---|---:|---:|
+| [torch-radon](https://github.com/carterbox/torch-radon) | GPU | 2.1x | 1.8x |
+| [ASTRA](https://github.com/astra-toolbox/astra-toolbox) | GPU | 2.4x | 2.0x |
+| [TIGRE](https://github.com/CERN/TIGRE) | GPU | 3.6x | 2.0x |
+| [LEAP](https://github.com/LLNL/LEAP) | GPU | 6.8x | 3.2x |
+| [ASTRA](https://github.com/astra-toolbox/astra-toolbox) | CPU, 1 thread | 24x | 13x |
+| [scikit-image](https://scikit-image.org) | CPU, 1 thread | 64x | 17x |
+
+Volume of size `(512, 512, 100)` with 500 angles on a NVIDIA GeForce RTX 3060 and an AMD Ryzen 9 5900X.
+Exceptions on the GPU: for a single 2D image, torch-radon and ASTRA are about as fast. For fan beams, our Radon transform is the fastest, but the backprojection 
+of torch-radon is faster (LEAP is also faster in 2D).
+See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for all results.
 
 # Installation
 This toolbox runs with CUDA support on Linux, Windows and MacOS!
@@ -100,7 +117,7 @@ You can also join [my conference room](https://epfl.zoom.us/my/wechsler). Give m
 # Similar packages
 
 ## Python
-[TIGRE](https://github.com/CERN/TIGRE), [ASTRA](https://github.com/astra-toolbox/astra-toolbox) and [LEAP](https://github.com/LLNL/LEAP) offer more functionality for classic CT problems, like cone beams and reconstruction algorithms.
+[TIGRE](https://github.com/CERN/TIGRE), [ASTRA](https://github.com/astra-toolbox/astra-toolbox) and [LEAP](https://github.com/LLNL/LEAP) offer more functionality for classic CT problems, like cone beams, iterative reconstruction algorithms and volumes which are larger than the memory of the GPU.
 [torch-radon](https://github.com/carterbox/torch-radon) (maintained fork) has a PyTorch interface. Its backprojection of fan beams is faster than ours, but not the exact adjoint.
 See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for a comparison.
 

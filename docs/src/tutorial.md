@@ -90,6 +90,42 @@ volume_c = CuArray(volume)
 CUDA.@time radon(volume_c, angles);
 ```
 
+## Automatic differentiation
+`radon`, `backproject` and `backproject_filtered` can be differentiated with respect to the array.
+Any package can be used via [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), for example to reconstruct an image with gradient descent:
+```julia
+using DifferentiationInterface
+import Zygote
+
+loss(x, sinogram, angles) = sum(abs2, radon(x, angles) .- sinogram)
+
+function reconstruct(sinogram, angles; iterations=100, step=2f-6)
+    x = zero(backproject(sinogram, angles))
+    for _ in 1:iterations
+        x .-= step .* gradient(loss, AutoZygote(), x, Constant(sinogram), Constant(angles))
+    end
+    return x
+end
+
+simshow(reconstruct(sinogram, angles))
+```
+![](assets/gradient_descent.png)
+
+A gradient takes as long as one `radon` and one `backproject`. These packages are tested:
+
+| Package | CPU | GPU |
+|:---|:---|:---|
+| Zygote.jl (and others based on ChainRulesCore.jl) | ✓ | ✓ |
+| Mooncake.jl | ✓ | ✓ |
+| Enzyme.jl | ✓ | only the transforms, but not the broadcasting of the loss |
+| ForwardDiff.jl | ✓ | only `pushforward` |
+| ReverseDiff.jl | ✓ | - |
+
+Enzyme.jl requires `AutoEnzyme(function_annotation=Enzyme.Const)` if the function captures other arrays.
+
+!!! warning
+    Derivatives with respect to the angles, the geometry and `μ` are not implemented. Depending on the package, they are an error, `nothing` or `NaN`.
+
 ## Odd sized arrays
 The size of a sinogram is odd for even and for odd sized images. Therefore, `backproject` does not know the size of the original image, 
 and returns an even sized array per default. Specify the geometry to get an odd size:

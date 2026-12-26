@@ -258,5 +258,6 @@ using JLArrays
     include("rectangles.jl")
     include("analytical.jl")
     include("gpu.jl")
+    include("autodiff.jl")
     include("performance.jl")
 end

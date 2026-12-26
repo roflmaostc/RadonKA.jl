@@ -17,7 +17,7 @@ A simple and fast Radon and adjoint Radon (backproject) transform implementation
 * [x] attenuated `radon` and `backproject`, see the parameter `μ` and this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
 * [x] different weights for each ray
 * [x] runs on CPUs and GPUs, based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
-* [x] `radon` and `backproject` are exact adjoints and have registered rules in ChainRulesCore.jl, hence they are compatible with automatic differentiation
+* [x] `radon` and `backproject` are exact adjoints and support automatic differentiation with Zygote, Enzyme, Mooncake, ForwardDiff, ReverseDiff and [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), see the [tutorial](tutorial.md#Automatic-differentiation)
 * [x] high performance, see the [benchmark](benchmark.md)
 * [x] simple and extensible API
 
