@@ -5,6 +5,15 @@ _get_μ_array(μ::Nothing) = nothing
 _get_μ_array(μ::Number) = nothing
 _get_μ_array(μ::AbstractArray) = μ
 
+# the kernels access μ with @inbounds, so a wrong size reads out of bounds memory
+_check_μ_size(μ, N, Nz) = nothing
+function _check_μ_size(μ::AbstractArray, N, Nz)
+    if (size(μ, 1), size(μ, 2), size(μ, 3)) != (N, N, Nz) || length(μ) != N * N * Nz
+        throw(DimensionMismatch("size of μ is $(size(μ)) but has to match the size of the image $((N, N, Nz))"))
+    end
+    return nothing
+end
+
 
 
 
@@ -135,6 +144,7 @@ function _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector,
 
     @assert size(img, 1) == size(img, 2) "Arrays has to be quadratically shaped"
     @assert size(img, 1) == geometry.N
+    _check_μ_size(μ, size(img, 1), size(img, 3))
     if geometry isa RadonFlexibleCircle
         @assert size(geometry.in_height, 1) == size(geometry.out_height, 1)
     end
