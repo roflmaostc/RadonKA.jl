@@ -18,6 +18,7 @@ A simple and fast Radon and adjoint Radon (backproject) transform implementation
 * [x] different weights for each ray
 * [x] runs on CPUs and GPUs, based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
 * [x] `radon` and `backproject` are exact adjoints and support automatic differentiation with Zygote, Enzyme, Mooncake, ForwardDiff, ReverseDiff and [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), see the [tutorial](tutorial.md#Automatic-differentiation)
+* [x] in-place versions `radon!` and `backproject!`
 * [x] high performance, see the [benchmark](benchmark.md)
 * [x] simple and extensible API
 
@@ -57,9 +58,9 @@ CUDA.@time backproject(sinogram_c, angles);
 
 # Examples
 See either the [documentation](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial).
-Otherwise, this [example](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/example_radon_backproject.jl) shows the main features, including CUDA support.
-There is one tutorial about [Gradient Descent optimization](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/CT_with_optimizer.jl).
-Another one covers how the Radon transform is used in [Volumetric Additive Manufacturing](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/volumetric_printing.jl).
+Otherwise, this [example](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/0_example_radon_backproject.jl) shows the main features, including CUDA support.
+There is one tutorial about [Gradient Descent optimization](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/2_CT_with_optimizer.jl).
+Another one covers how the Radon transform is used in [Volumetric Additive Manufacturing](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/4_Tomographic_Volumetric_Additive_Manufacturing_with_Refraction.jl).
 
 # Development
 File an [issue](https://github.com/roflmaostc/RadonKA.jl/issues) on [GitHub](https://github.com/roflmaostc/RadonKA.jl) if you encounter any problems.

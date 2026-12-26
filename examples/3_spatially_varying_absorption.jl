@@ -1,5 +1,5 @@
 ### A Pluto.jl notebook ###
-# v0.19.40
+# v1.1.2
 
 using Markdown
 using InteractiveUtils
@@ -103,7 +103,7 @@ problem = OptimizationProblem(opt_fun, init0, angles);
 simshow(res6)
 
 # ╔═╡ e6b5f0b8-e4c4-425a-905d-3678396d4dcc
-md"# 6 Scratch"
+md"# 6. More examples"
 
 # ╔═╡ 370d11ad-3b75-4013-8a1d-9439f1bf69b2
 angles2 = [0]

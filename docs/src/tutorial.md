@@ -90,6 +90,26 @@ volume_c = CuArray(volume)
 CUDA.@time radon(volume_c, angles);
 ```
 
+## In-place versions
+[`radon!`](@ref) and [`backproject!`](@ref) store the result in an existing array:
+```julia
+sinogram_c = similar(volume_c, (511, length(angles), size(volume_c, 3)))
+
+radon!(sinogram_c, volume_c, angles)
+backproject!(volume_c, sinogram_c, angles)
+```
+They are as fast as `radon` and `backproject` on a GPU and slightly faster on a CPU. The main advantage is the memory: on the GPU,
+this example allocates only 8 MiB for the Radon transform, instead of 506 MiB.
+
+The slices are independent, so a volume which is larger than the memory of the GPU can be split into several parts:
+```julia
+sinogram_volume = zeros(Float32, 511, length(angles), size(volume, 3))
+
+for z in Iterators.partition(axes(volume, 3), 128)
+    sinogram_volume[:, :, z] = Array(radon(CuArray(volume[:, :, z]), angles))
+end
+```
+
 ## Automatic differentiation
 `radon`, `backproject` and `backproject_filtered` can be differentiated with respect to the array.
 Any package can be used via [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), for example to reconstruct an image with gradient descent:

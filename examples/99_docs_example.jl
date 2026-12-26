@@ -1,24 +1,22 @@
 ### A Pluto.jl notebook ###
-# v0.19.32
+# v1.1.2
 
 using Markdown
 using InteractiveUtils
 
 # ╔═╡ 985b045c-91f0-11ee-1053-79ebc2227cf8
 begin
-	begin
-		using Pkg
-		Pkg.activate(".")
-		Pkg.develop(path="../.")
-		using Revise
-	end
+	using Pkg
+	Pkg.activate(".")
+	Pkg.instantiate()
+	using Revise
 end
 
 # ╔═╡ 9054a2a8-0998-4e3d-a796-aeac419d072e
-using RadonKA, ImageShow, ImageIO, TestImages
+using RadonKA, ImageShow, ImageIO, TestImages, Zygote
 
 # ╔═╡ 25a6820f-9eb0-42b7-97e8-9561c0465cd5
-using CUDA, CUDA.CUDAKernels
+using CUDA
 
 # ╔═╡ dcb889cb-72ae-473c-a7f5-9d803b3a4811
 img = Float32.(testimage("resolution_test_512"));
@@ -47,6 +45,42 @@ simshow(sinogram)
 # ╔═╡ 00756bf0-e309-4991-84a8-4afed5cdfa93
 simshow(filtered_backproject)
 
+# ╔═╡ e0dd78cb-b577-4cc3-b11a-0c44459f7eb9
+md"# Rectangular images"
+
+# ╔═╡ 0f740fe6-b699-4cd9-832d-d2c5417fa5dd
+begin
+	img_rectangle = img[1:350, :]
+	geometry = RadonParallelRectangle(size(img_rectangle))
+	sinogram_rectangle = radon(img_rectangle, angles; geometry)
+	img_rectangle_filtered = backproject_filtered(sinogram_rectangle, angles; geometry)
+	[simshow(img_rectangle) simshow(img_rectangle_filtered)]
+end
+
+# ╔═╡ 94a88f26-cd1c-4392-9b9f-45b1fe64c1b9
+md"# Automatic differentiation"
+
+# ╔═╡ 39dee822-c222-418e-b61a-cfac1dd457b8
+import DifferentiationInterface as DI
+
+# ╔═╡ 8760b9a8-1531-446b-81fd-59619245c227
+loss(x, sinogram, angles) = sum(abs2, radon(x, angles) .- sinogram)
+
+# ╔═╡ 9db5970b-f114-45b3-b8e2-61820d91c48e
+function reconstruct(sinogram, angles; iterations=100, step=2f-6)
+	x = zero(RadonKA.backproject(sinogram, angles))
+	for _ in 1:iterations
+		x .-= step .* DI.gradient(loss, DI.AutoZygote(), x, DI.Constant(sinogram), DI.Constant(angles))
+	end
+	return x
+end
+
+# ╔═╡ b21d0bc1-8afc-4fa2-aa9c-30f56dc3d409
+simshow(reconstruct(sinogram, angles))
+
+# ╔═╡ 27832381-d7fb-478a-bae8-3b7917b2f849
+md"# CUDA and 3D arrays"
+
 # ╔═╡ a439bca4-a807-4fde-a5fd-86e6ef4fb6ea
 img_c = CuArray(img);
 
@@ -54,7 +88,7 @@ img_c = CuArray(img);
 angles_c = CuArray(angles);
 
 # ╔═╡ da0213e7-0df2-4d07-8eaa-e08001d47f22
-CUDA.@time CUDA.@sync sinogram_c = radon(img_c, angles_c, backend=CUDABackend());
+CUDA.@time CUDA.@sync sinogram_c = radon(img_c, angles_c);
 
 # ╔═╡ fddabb94-810e-4540-ace5-8a1da4937d5f
 volume = randn(Float32,(512, 512, 512));
@@ -66,10 +100,16 @@ volume_c = CuArray(randn(Float32,(512, 512, 512)));
 @time radon(volume, angles);
 
 # ╔═╡ e4a33a2e-cfce-493a-a74a-61a1105369c4
-CUDA.@time CUDA.@sync radon(volume_c, angles_c, backend=CUDABackend());
+CUDA.@time CUDA.@sync radon(volume_c, angles_c);
 
-# ╔═╡ efd70d17-42b1-4368-a889-f633047c5756
+# ╔═╡ f45cadf3-005e-4b7a-997a-4d4ef638b698
+md"# In-place version"
 
+# ╔═╡ cecb676a-c6c4-4c23-9adb-d363986f0fa8
+sinogram_volume = similar(volume_c, (511, length(angles), size(volume_c, 3)));
+
+# ╔═╡ a636865f-3304-4bab-8515-7cafa6f8955c
+CUDA.@time CUDA.@sync radon!(sinogram_volume, volume_c, angles_c);
 
 # ╔═╡ Cell order:
 # ╠═985b045c-91f0-11ee-1053-79ebc2227cf8
@@ -83,6 +123,14 @@ CUDA.@time CUDA.@sync radon(volume_c, angles_c, backend=CUDABackend());
 # ╠═42c42599-96b4-4a69-bbbd-5602cca700f4
 # ╠═ebd1170c-84ea-420d-a2e1-9afe0acb637b
 # ╠═00756bf0-e309-4991-84a8-4afed5cdfa93
+# ╟─e0dd78cb-b577-4cc3-b11a-0c44459f7eb9
+# ╠═0f740fe6-b699-4cd9-832d-d2c5417fa5dd
+# ╟─94a88f26-cd1c-4392-9b9f-45b1fe64c1b9
+# ╠═39dee822-c222-418e-b61a-cfac1dd457b8
+# ╠═8760b9a8-1531-446b-81fd-59619245c227
+# ╠═9db5970b-f114-45b3-b8e2-61820d91c48e
+# ╠═b21d0bc1-8afc-4fa2-aa9c-30f56dc3d409
+# ╟─27832381-d7fb-478a-bae8-3b7917b2f849
 # ╠═25a6820f-9eb0-42b7-97e8-9561c0465cd5
 # ╠═a439bca4-a807-4fde-a5fd-86e6ef4fb6ea
 # ╠═32d23869-db0a-494e-978d-7d781f57c6e8
@@ -91,4 +139,6 @@ CUDA.@time CUDA.@sync radon(volume_c, angles_c, backend=CUDABackend());
 # ╠═92d1c2c5-d6a6-4430-a8f8-6a3bd4369f77
 # ╠═0f6068c5-8e28-4a40-99e2-0899ae42d333
 # ╠═e4a33a2e-cfce-493a-a74a-61a1105369c4
-# ╠═efd70d17-42b1-4368-a889-f633047c5756
+# ╟─f45cadf3-005e-4b7a-997a-4d4ef638b698
+# ╠═cecb676a-c6c4-4c23-9adb-d363986f0fa8
+# ╠═a636865f-3304-4bab-8515-7cafa6f8955c

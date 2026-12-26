@@ -19,6 +19,7 @@ It offers multithreading and CUDA support, and is **faster than all other librar
 * [x] different weights for each ray
 * [x] runs on CPUs and GPUs, based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
 * [x] `radon` and `backproject` are exact adjoints and support automatic differentiation with Zygote, Enzyme, Mooncake, ForwardDiff, ReverseDiff and [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), see the [tutorial](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial/#Automatic-differentiation)
+* [x] in-place versions `radon!` and `backproject!`
 * [x] high performance, see the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark)
 * [x] simple and extensible API
 
@@ -86,8 +87,9 @@ julia> using Pluto; Pluto.run()
 A browser should open.
 The following examples show case the ability of this package:
 * Simple `radon` and `backproject`: [Pluto notebook](examples/0_example_radon_backproject.jl)
-* Different geometries: [Pluto notebook](examples/0_example_radon_backproject.jl)
+* Different geometries: [Pluto notebook](examples/1_documentation_different_geometries.jl)
 * Reconstruction of a CT dataset with an optimizer: [Pluto notebook](examples/2_CT_with_optimizer.jl)
+* Reconstruction with spatially varying absorption: [Pluto notebook](examples/3_spatially_varying_absorption.jl)
 * How this package is used in Tomographic Volumetric Additive Manufacturing (3D printing): [Pluto notebook](examples/4_Tomographic_Volumetric_Additive_Manufacturing_with_Refraction.jl)
 
 # Citation

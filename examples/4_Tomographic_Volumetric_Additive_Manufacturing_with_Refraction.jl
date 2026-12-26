@@ -1,17 +1,19 @@
 ### A Pluto.jl notebook ###
-# v0.19.38
+# v1.1.2
 
 using Markdown
 using InteractiveUtils
 
 # This Pluto notebook uses @bind for interactivity. When running this notebook outside of Pluto, the following 'mock version' of @bind gives bound variables a default value (instead of an error).
 macro bind(def, element)
-    quote
+    #! format: off
+    return quote
         local iv = try Base.loaded_modules[Base.PkgId(Base.UUID("6e696c72-6542-2067-7265-42206c756150"), "AbstractPlutoDingetjes")].Bonds.initial_value catch; b -> missing; end
         local el = $(esc(element))
         global $(esc(def)) = Core.applicable(Base.get, el) ? Base.get(el) : iv(el)
         el
     end
+    #! format: on
 end
 
 # ╔═╡ 179d107e-b3be-11ee-0a6c-49f1bf2a10fd
@@ -46,10 +48,10 @@ md"""# CUDA is functional: $(CUDA.functional() ? "yes" : "no")"""
 md"# Load JOSS logo as target"
 
 # ╔═╡ f0d86933-5eab-4d86-8909-c51ab9ca99d9
-background = select_region(ImageShow.Gray.(load(download("https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/JOSS.png/459px-JOSS.png"))) .< 0.001, new_size=(660,660));
+background = select_region(ImageShow.Gray.(load(download("https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/JOSS.png/500px-JOSS.png"))) .< 0.001, new_size=(660,660));
 
 # ╔═╡ 36eab63f-5643-4b43-8e12-0f7d971c1040
-img = select_region(.-ImageShow.Gray.(load(download("https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/JOSS.png/459px-JOSS.png"))), new_size=(660,660));
+img = select_region(.-ImageShow.Gray.(load(download("https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/JOSS.png/500px-JOSS.png"))), new_size=(660,660));
 
 # ╔═╡ fc049fbc-4ae7-4256-b39f-27fdff98d45a
 target = togoc(Float32.((img .- background) .> 0.1));
@@ -191,17 +193,17 @@ function make_fg!(fwd_operator, target, threshold)
 end
 
 # ╔═╡ 697d4c7d-697b-452c-8a6a-25f2a1089529
-function iter!(buffer, img, θs, μ; clip_sinogram=true, geometry)
-	sinogram = radon(img, θs; μ, geometry)
+# `buffer` and `sinogram` are overwritten, so no memory is allocated for the results
+function iter!(buffer, sinogram, img, θs, μ; clip_sinogram=true, geometry)
+	radon!(sinogram, img, θs; μ, geometry)
 
 	if clip_sinogram
 		sinogram .= max.(sinogram, 0)
 	end
 	
-	img_recon = backproject(sinogram, θs; μ, geometry)
-	img_recon ./= maximum(img_recon)
-	buffer .= max.(img_recon, 0)
-	return buffer, sinogram
+	backproject!(buffer, sinogram, θs; μ, geometry)
+	buffer .= max.(buffer ./ maximum(buffer), 0)
+	return buffer
 end
 
 # ╔═╡ 624858de-e7da-4e3c-91b5-6ab7b5e645d5
@@ -215,12 +217,11 @@ function OSMO(img::AbstractArray{T}, θs, μ=nothing;
 	notobject = togoc(iszero.(img))
 	isobject = togoc(isone.(img))
 
-	losses = T[]
-	buffer = copy(img)
-	tmp, s = iter!(buffer, guess, θs, μ; clip_sinogram=true, geometry)
+	s = similar(img, (length(geometry.in_height), length(θs)))
+	tmp = iter!(similar(img), s, guess, θs, μ; clip_sinogram=true, geometry)
 	@progress for i in 1:N_iter
 		guess[notobject] .-= max.(0, tmp[notobject] .- thresholds[1])
-		tmp, s = iter!(buffer, guess, θs, μ; clip_sinogram=true, geometry)
+		iter!(tmp, s, guess, θs, μ; clip_sinogram=true, geometry)
 		guess[isobject] .+= max.(0, thresholds[2] .- tmp[isobject])
 	end
 	
@@ -237,8 +238,8 @@ fwd = x -> backproject(max.(0,x), angles; geometry)
 
 # ╔═╡ d80f6c47-1c55-4a7e-9374-104806873a9a
 md"# Run optimization
-With a decent GPU (such as RTX 3060) it should take around ~20-30s.
-With a 12 core multithreaded CPU around ~15min.
+After the compilation, the gradient based optimization takes around 0.3s with a GPU (RTX 3060) and 2s with a 12 core multithreaded CPU.
+200 iterations of OSMO take around 1.5s on the GPU.
 "
 
 # ╔═╡ be45bfe1-e91e-45eb-8902-62e8df0d8ac7

@@ -1,5 +1,5 @@
 ### A Pluto.jl notebook ###
-# v0.19.38
+# v1.1.2
 
 using Markdown
 using InteractiveUtils
@@ -14,6 +14,9 @@ end
 
 # ╔═╡ 1a255b6f-e83a-481b-8017-ecc996bc4929
 using Zygote, Optim, RadonKA, TestImages, ImageShow, Noise, Plots,PlutoUI,Statistics
+
+# ╔═╡ 5a1b6f0e-0f0c-4c39-9f0b-6c3c1d5a7e21
+using Optim.NLSolversBase: only_fg!
 
 # ╔═╡ a0057ab8-5c84-4f63-882f-1ac6f84fbc5e
 using CUDA
@@ -94,7 +97,7 @@ The gradient is calculated by automatic differentiation and the reverse rules of
 # ╔═╡ cdf0f1fb-c95f-43ab-a41f-159f4963f3af
 function make_fg!(fwd_operator, measurement; λ=0.01f0, regularizer=x -> zero(eltype(x)))
 
-	f(x) = mean(abs2, fwd_operator(x) .- measurement) + λ * regularizer(x)
+	f(x) = sum(abs2, fwd_operator(x) .- measurement) + λ * regularizer(x)
 
  	# some Optim boilerplate to get gradient and loss as fast as possible
     fg! = let f=f
@@ -126,7 +129,7 @@ init0 = ones(Float32, size(img));
 @time fg!(copy(init0), copy(init0), init0)
 
 # ╔═╡ fc5aae11-793a-47f0-9759-2cc5d856d6a4
-@time res = Optim.optimize(Optim.only_fg!(fg!), init0, LBFGS(),
+@time res = Optim.optimize(only_fg!(fg!), init0, LBFGS(),
                                  Optim.Options(iterations = 20,  
                                                store_trace=true))
 
@@ -148,10 +151,10 @@ reg(x) = sum(sqrt.((circshift(x, (1,0)) .- x).^2 .+ (circshift(x, (0,1)) .- x).^
 @time reg(init0)
 
 # ╔═╡ a69281cf-f024-4cd6-9ae8-a6f52644956a
-fg2! = make_fg!(x -> radon(x, angles), measurement, regularizer=reg, λ=0.002f0)
+fg2! = make_fg!(x -> radon(x, angles), measurement, regularizer=reg, λ=160f0)
 
 # ╔═╡ a9d74730-2096-4e79-85b6-323ef8a2f54c
-@time res2 = Optim.optimize(Optim.only_fg!(fg2!), init0, LBFGS(),
+@time res2 = Optim.optimize(only_fg!(fg2!), init0, LBFGS(),
                                  Optim.Options(iterations = 20,  
                                                store_trace=true))
 
@@ -201,7 +204,7 @@ end
 fg_ans! = make_fg_anscombe!(x -> radon(x, angles), 2000 .* measurement)
 
 # ╔═╡ 2428fb0d-c911-4ac4-9dec-0fb19d9ad466
-@time res_ans = Optim.optimize(Optim.only_fg!(fg_ans!), init0, LBFGS(),
+@time res_ans = Optim.optimize(only_fg!(fg_ans!), init0, LBFGS(),
                                  Optim.Options(iterations = 20,  
                                                store_trace=true))
 
@@ -215,8 +218,8 @@ md"
 
 # ╔═╡ 2692dda1-fcd7-408e-bf33-0511597513fc
 md"# Try with CUDA
-On my multithreaded CPU it takes around 4 seconds.
-With CUDA it takes 0.2 seconds!
+On my multithreaded CPU (Ryzen 9 5900X) it takes around 0.15 seconds, and with CUDA (RTX 3060) 0.04 seconds. 
+The first run takes longer because of the compilation. The image is small, the advantage of a GPU is larger for 3D arrays.
 "
 
 # ╔═╡ 4f432699-3b0a-4275-8594-57904cd5d7ba
@@ -229,7 +232,7 @@ fg_cuda! = make_fg!(x -> radon(x, angles_c), togoc(measurement))
 fg_cuda!(togoc(init0), togoc(init0), togoc(init0));
 
 # ╔═╡ 9060c58c-95fb-4616-b474-2193b41aab4f
-@mytime res_cuda = Optim.optimize(Optim.only_fg!(fg_cuda!), togoc(init0), LBFGS(),
+@mytime res_cuda = Optim.optimize(only_fg!(fg_cuda!), togoc(init0), LBFGS(),
                                  Optim.Options(iterations = 20,  
                                                store_trace=true))
 
@@ -254,7 +257,8 @@ opt_f(x, p) = sum(abs2, sqrt.(max.(0, radon(x, angles_c)) .+ 3f0/8f0) .- sqrt.(3
 opt_fun = OptimizationFunction(opt_f, AutoZygote())
 
 # ╔═╡ fee409fd-1ee0-45c9-b012-1d69fef34957
-init0_c = togoc(init0);
+# If the initial image is too bright, the first step of LBFGS leads to negative values, where the gradient of this loss is 0
+init0_c = togoc(0.2f0 .* init0);
 
 # ╔═╡ e494d255-0886-46ee-be80-5fd565eaf1b4
 opt_f(init0_c, angles_c)
@@ -269,12 +273,37 @@ problem = OptimizationProblem(opt_fun, init0_c, angles_c);
 @mytime res6 = solve(problem, OptimizationOptimJL.LBFGS(), maxiters=20)
 
 # ╔═╡ b054e438-d3f2-4df9-b504-5281e48287d4
-[simshow(Array(res5.u)) simshow(Array(res6.u)) simshow(Array(res_cuda.minimizer))]
+[simshow(clamp.(Array(res5.u), 0, 1)) simshow(clamp.(Array(res6.u), 0, 1)) simshow(Array(res_cuda.minimizer))]
+
+# ╔═╡ 878c5430-8145-468c-a14f-00966626fbe8
+md"# Other packages for automatic differentiation
+RadonKA.jl also supports Enzyme.jl, Mooncake.jl, ForwardDiff.jl and ReverseDiff.jl. 
+The easiest way to switch between them is [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl).
+"
+
+# ╔═╡ ce2267b9-b22a-479a-8aea-7c0752972dfc
+import DifferentiationInterface as DI, Mooncake
+
+# ╔═╡ 7f2c34ca-9f3f-4c80-a637-094822dff2ee
+loss(x, measurement, angles) = sum(abs2, radon(x, angles) .- measurement)
+
+# ╔═╡ bf1bad00-11ef-4350-898d-3ddfd03ed6b1
+grad_zygote = DI.gradient(loss, DI.AutoZygote(), init0_c, DI.Constant(measurement_c), DI.Constant(angles_c));
+
+# ╔═╡ e6ef0ebc-8e6f-4d60-8c2a-9e3b54601d07
+grad_mooncake = DI.gradient(loss, DI.AutoMooncake(), init0_c, DI.Constant(measurement_c), DI.Constant(angles_c));
+
+# ╔═╡ 8b356e17-003b-4771-9f1f-9acb132b40ea
+grad_zygote ≈ grad_mooncake
+
+# ╔═╡ f3757dde-9733-4266-a32d-de36378497b1
+simshow(Array(grad_mooncake))
 
 # ╔═╡ Cell order:
 # ╟─d2d039dd-b584-4f72-b16b-1d54841ee767
 # ╠═72f79d9e-a0dc-11ee-3eee-979a9f94c302
 # ╠═1a255b6f-e83a-481b-8017-ecc996bc4929
+# ╠═5a1b6f0e-0f0c-4c39-9f0b-6c3c1d5a7e21
 # ╠═063d95c7-d150-48f6-b04a-b2026ac4ba69
 # ╠═a0057ab8-5c84-4f63-882f-1ac6f84fbc5e
 # ╠═f4ca400d-2405-40bf-95d8-35580b9871c3
@@ -330,3 +359,10 @@ problem = OptimizationProblem(opt_fun, init0_c, angles_c);
 # ╠═fb3b8d74-341b-4627-b361-a28f7ccaf75b
 # ╠═68df9047-a898-4445-992a-cdfd9b4dc910
 # ╠═b054e438-d3f2-4df9-b504-5281e48287d4
+# ╟─878c5430-8145-468c-a14f-00966626fbe8
+# ╠═ce2267b9-b22a-479a-8aea-7c0752972dfc
+# ╠═7f2c34ca-9f3f-4c80-a637-094822dff2ee
+# ╠═bf1bad00-11ef-4350-898d-3ddfd03ed6b1
+# ╠═e6ef0ebc-8e6f-4d60-8c2a-9e3b54601d07
+# ╠═8b356e17-003b-4771-9f1f-9acb132b40ea
+# ╠═f3757dde-9733-4266-a32d-de36378497b1

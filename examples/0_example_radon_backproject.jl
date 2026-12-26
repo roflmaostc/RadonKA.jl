@@ -1,17 +1,19 @@
 ### A Pluto.jl notebook ###
-# v0.19.38
+# v1.1.2
 
 using Markdown
 using InteractiveUtils
 
 # This Pluto notebook uses @bind for interactivity. When running this notebook outside of Pluto, the following 'mock version' of @bind gives bound variables a default value (instead of an error).
 macro bind(def, element)
-    quote
+    #! format: off
+    return quote
         local iv = try Base.loaded_modules[Base.PkgId(Base.UUID("6e696c72-6542-2067-7265-42206c756150"), "AbstractPlutoDingetjes")].Bonds.initial_value catch; b -> missing; end
         local el = $(esc(element))
         global $(esc(def)) = Core.applicable(Base.get, el) ? Base.get(el) : iv(el)
         el
     end
+    #! format: on
 end
 
 # ╔═╡ 4eb3148e-8f8b-11ee-3cfe-854d3bd5cc80
@@ -26,7 +28,7 @@ end
 using RadonKA
 
 # ╔═╡ 1311e853-c4cd-42bb-8bf3-5e0d564bf9c5
-using IndexFunArrays, ImageShow, Plots, ImageIO, PlutoUI, PlutoTest, TestImages
+using IndexFunArrays, ImageShow, Plots, ImageIO, PlutoUI, TestImages
 
 # ╔═╡ 03bccb92-b47f-477a-9bdb-74cc404da690
 using CUDA
@@ -45,7 +47,7 @@ begin
 		togoc(x)
 
 	Stands for "to GPU or CPU". In case you have a GPU, it moves the array to the GPU.
-	In case CUDA is runable, it will just leave it on the CPU
+	In case CUDA is not functional, it will just leave it on the CPU
 	"""
 	togoc(x) = use_CUDA[] ? CuArray(x) : x
 end
@@ -53,7 +55,7 @@ end
 # ╔═╡ f5e2024b-deaf-4344-b610-a4b956abbfaa
 md""" ## CUDA
 Thanks to Julia multiple dispatch and [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) our code can run on CUDA GPUs.
-Big reconstructions can run 5-20 times faster on a CUDA GPU!
+Big reconstructions run 5-20 times faster on a CUDA GPU!
 
 Your CUDA is functional: **$(use_CUDA[])**
 """
@@ -103,7 +105,7 @@ angles_c = togoc(angles);
 simshow(img[:, :, i_z])
 
 # ╔═╡ db2676fd-3305-408f-93b4-08a3d04fdd02
-@test sinogram ≈ Array(sinogram_c)
+sinogram ≈ Array(sinogram_c)
 
 # ╔═╡ 1a931e03-6a29-4c3e-b66f-bc1b5936a6f4
 simshow(sinogram[:, :, i_z])
@@ -147,8 +149,42 @@ simshow(Array(filtered_bproj[:, :, i_z4]))
 # ╔═╡ a29be556-174a-4ec5-962d-9fdf203d51aa
 backproject ≈ Array(backproject_cu)
 
-# ╔═╡ fd2bab7a-7ef6-42aa-bcb5-2a52bffc61db
+# ╔═╡ 5b2bc679-6b89-4723-8b48-f14a4666b48c
+md"# In-place versions
+`radon!` and `backproject!` store the result in an existing array. 
+On a GPU this isn't faster, but it saves memory if they are called many times, for example within an optimization.
+"
 
+# ╔═╡ 4e5f7adc-3c53-4478-948b-9bdb35783f87
+begin
+	sinogram_buffer = similar(sinogram_c)
+	img_buffer = similar(img_c)
+end;
+
+# ╔═╡ ffca8bc2-8311-47aa-a05d-edbb4046e21c
+@mytime radon!(sinogram_buffer, img_c, angles_c);
+
+# ╔═╡ 8df525a9-20bb-4631-ad4f-688f813d6112
+@mytime backproject!(img_buffer, sinogram_buffer, angles_c);
+
+# ╔═╡ 965b4cfe-3415-479d-9896-c1638c87f796
+sinogram_buffer ≈ sinogram_c
+
+# ╔═╡ 1eccd015-644a-4691-b416-c946be73d8ea
+md"# Full image
+By default, only the part within a circle is considered and the image has to be quadratic. 
+With `RadonParallelRectangle` the full image is used, and it can have any size. 
+See the other notebook for more geometries.
+"
+
+# ╔═╡ 52bf70ab-0445-4294-b65e-2b5bedb4c49a
+begin
+	img_rectangle = img[1:350, :, 1]
+	geometry_rectangle = RadonParallelRectangle(size(img_rectangle))
+	sinogram_rectangle = radon(img_rectangle, angles; geometry=geometry_rectangle)
+	filtered_rectangle = backproject_filtered(sinogram_rectangle, angles; geometry=geometry_rectangle)
+	[simshow(img_rectangle) simshow(filtered_rectangle)]
+end
 
 # ╔═╡ Cell order:
 # ╟─6f6c8d28-5a54-440e-9b7a-52e1fce959ab
@@ -184,4 +220,10 @@ backproject ≈ Array(backproject_cu)
 # ╟─bc6e2d40-fcd1-4d7b-8f96-3d4d9e4336de
 # ╠═eee184e3-8d5d-42fb-81fb-a5d7e59a083a
 # ╠═a29be556-174a-4ec5-962d-9fdf203d51aa
-# ╠═fd2bab7a-7ef6-42aa-bcb5-2a52bffc61db
+# ╟─5b2bc679-6b89-4723-8b48-f14a4666b48c
+# ╠═4e5f7adc-3c53-4478-948b-9bdb35783f87
+# ╠═ffca8bc2-8311-47aa-a05d-edbb4046e21c
+# ╠═8df525a9-20bb-4631-ad4f-688f813d6112
+# ╠═965b4cfe-3415-479d-9896-c1638c87f796
+# ╟─1eccd015-644a-4691-b416-c946be73d8ea
+# ╠═52bf70ab-0445-4294-b65e-2b5bedb4c49a
