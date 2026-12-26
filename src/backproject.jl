@@ -14,8 +14,9 @@ Conceptually the adjoint operation of [`radon`](@ref). Intuitively, the `backpro
 See also [`radon`](@ref).
 
 With `fast=true` a specialized and faster implementation is used, see [`radon`](@ref). The speed-up is the highest for
-equally spaced rays of [`RadonParallelCircle`](@ref) if `μ` is not an array. In all other cases atomic operations are
-required and the extra memory is equivalent to up to 64 slices (128 if `μ` is an array).
+equally spaced rays of [`RadonParallelCircle`](@ref) if `μ` is not an array. All other rays are fast too, as long as they do
+not cross each other (`in_height` and `out_height` are sorted in the same direction) and `μ` is not an array.
+In the remaining cases atomic operations are required and the extra memory is equivalent to up to 64 slices (128 if `μ` is an array).
 
 For filtered backprojection see [`backproject_filtered`](@ref).
 

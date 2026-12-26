@@ -13,6 +13,7 @@
 # * For equally spaced parallel rays, the intersection length of a ray with a pixel is a
 #   trapezoidal function of their distance. Then the backprojection is evaluated
 #   for each pixel and does not need atomic operations.
+# * Other rays which do not cross each other are handled in `fast_flexible.jl`.
 
 # number of slices which are processed at once
 const FAST_NZ = 4
@@ -724,11 +725,12 @@ function _backproject_fast(sinogram::AbstractArray{T, 3}, angles_T::AbstractVect
     @assert size(sinogram, 1) == length(weights)
 
     spacing = μ isa AbstractArray ? nothing : _equal_spacing(geometry, T)
-    if isnothing(spacing)
-        return _backproject_rays(sinogram, angles, weights, geometry, μ)
-    else
-        return _backproject_pixels(sinogram, angles, weights, geometry, μ, spacing...)
+    isnothing(spacing) || return _backproject_pixels(sinogram, angles, weights, geometry, μ, spacing...)
+    if !(μ isa AbstractArray) && _prefer_pixels(KernelAbstractions.get_backend(sinogram), size(sinogram, 1), geometry.N, size(sinogram, 3))
+        reversed = _ray_order(geometry)
+        isnothing(reversed) || return _backproject_pixels_flexible(sinogram, angles, weights, geometry, μ, reversed)
     end
+    return _backproject_rays(sinogram, angles, weights, geometry, μ)
 end
 
 # Returns first height and the spacing of parallel, equidistant rays. Otherwise nothing.
@@ -747,7 +749,8 @@ function _equal_spacing(geometry::RadonParallelCircle, ::Type{T}) where T
 end
 
 # indices of all pixels which are neither inner nor outer ones, sorted along the border
-function _border_pixels(par::FastPixelParameters{T}, N) where T
+function _border_pixels(par, N)
+    T = typeof(par.radius)
     pixels = NTuple{2, Int32}[]
     # left and right half
     for (first_ix, last_ix, step) in ((1, N ÷ 2 + 1, 1), (N, N ÷ 2 + 2, -1))
