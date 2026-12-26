@@ -198,6 +198,19 @@ function _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector,
     return sinogram
 end
 
+# the Radon transform is linear with real coefficients
+function _radon(img::AbstractArray{<:Complex, 3}, angles_T::AbstractVector,
+        geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
+    return complex.(_radon(real.(img), angles_T, geometry, μ), 
+                    _radon(imag.(img), angles_T, geometry, μ))
+end
+
+# coordinates, angles and results are not integers
+function _radon(img::AbstractArray{<:Integer, 3}, angles_T::AbstractVector,
+        geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
+    return _radon(float.(img), angles_T, geometry, μ)
+end
+
 @inline inside_circ(ii, jj, mid, radius) = (ii - mid)^2 + (jj - mid)^2 ≤ radius ^2 
 
 @kernel function radon_kernel!(sinogram::AbstractArray{T}, @Const(img), 

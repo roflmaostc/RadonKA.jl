@@ -111,6 +111,20 @@ end
 
 
 
+# the backprojection is linear with real coefficients
+function _backproject(sinogram::AbstractArray{<:Complex, 3}, angles_T::AbstractVector, 
+                      geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
+    return complex.(_backproject(real.(sinogram), angles_T, geometry, μ), 
+                    _backproject(imag.(sinogram), angles_T, geometry, μ))
+end
+
+# coordinates, angles and results are not integers
+function _backproject(sinogram::AbstractArray{<:Integer, 3}, angles_T::AbstractVector, 
+                      geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
+    return _backproject(float.(sinogram), angles_T, geometry, μ)
+end
+
+
 @kernel function backproject_kernel2!(img::AbstractArray{T}, @Const(sinogram),
         @Const(weights), @Const(in_height), @Const(out_height), @Const(angles), 
         mid, radius, absorb_f, μ_array) where {T}

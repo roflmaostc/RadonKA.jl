@@ -1,5 +1,15 @@
 export backproject_filtered
 
+# Real and imaginary part are filtered independently, otherwise the imaginary part would be dropped
+function backproject_filtered(sinogram::AbstractArray{<:Complex}, θs::AbstractVector; kwargs...)
+    return complex.(backproject_filtered(real.(sinogram), θs; kwargs...), 
+                    backproject_filtered(imag.(sinogram), θs; kwargs...))
+end
+
+function backproject_filtered(sinogram::AbstractArray{<:Integer}, θs::AbstractVector; kwargs...)
+    return backproject_filtered(float.(sinogram), θs; kwargs...)
+end
+
 """
     backproject_filtered(sinogram, θs; 
                             geometry, μ, filter)

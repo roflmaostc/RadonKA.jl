@@ -178,6 +178,35 @@ using Zygote
     end
 
 
+    @testset "Complex and integer arrays" begin
+        angles = [0, 0.3, π / 2]
+        for sz in [(8, 8), (8, 8, 3)], μ in [nothing, 0.1, fill(0.1, sz)]
+            x = randn(ComplexF64, sz)
+            sinogram = radon(x, angles; μ)
+            @test real(sinogram) ≈ radon(real(x), angles; μ)
+            @test imag(sinogram) ≈ radon(imag(x), angles; μ)
+            y = randn(ComplexF64, size(sinogram))
+            img = backproject(y, angles; μ)
+            @test real(img) ≈ backproject(real(y), angles; μ)
+            @test imag(img) ≈ backproject(imag(y), angles; μ)
+            # adjoint
+            @test sum(conj.(y) .* sinogram) ≈ sum(conj.(img) .* x)
+
+            fbp = backproject_filtered(y, angles; μ)
+            @test real(fbp) ≈ backproject_filtered(real(y), angles; μ)
+            @test imag(fbp) ≈ backproject_filtered(imag(y), angles; μ)
+        end
+        x = randn(ComplexF64, (8, 8))
+        @test eltype(radon(ComplexF32.(x), angles)) == ComplexF32
+        @test Zygote.gradient(x -> sum(abs2, radon(x, angles)), x)[1] ≈ 2 .* backproject(radon(x, angles), angles)
+
+        for x in [rand(1:10, (8, 8)), rand(Bool, (8, 8)), rand(8, 8) .> 0.5]
+            @test radon(x, angles) ≈ radon(Float64.(x), angles)
+            @test backproject(x[1:7, 1:3], angles) ≈ backproject(Float64.(x[1:7, 1:3]), angles)
+            @test backproject_filtered(x[1:7, 1:3], angles) ≈ backproject_filtered(Float64.(x[1:7, 1:3]), angles)
+        end
+    end
+
     @testset "Filtered Backprojection" begin
     	array3 = zeros((32, 32));
 	    
