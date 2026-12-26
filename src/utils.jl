@@ -44,8 +44,11 @@ end
     #tyy = ifelse(tyy != 0, tyy, tyy + sign(ydiff))
     tyy = tyy + sign(ydiff) * (tyy == 0)
     
-    tx = txx / (xdiff)
-    ty = tyy / (ydiff)
+    # if the ray is parallel to an axis it never intersects the grid lines of that axis.
+    # Without the check this is 0 / 0 = NaN for rays which are exactly on a grid line
+    # and the ray would be lost.
+    tx = ifelse(iszero(xdiff), oftype(xdiff, Inf), txx / xdiff)
+    ty = ifelse(iszero(ydiff), oftype(ydiff, Inf), tyy / ydiff)
     # decide which t is smaller, and hence the next step
     t = ifelse(tx > ty, ty, tx)
     

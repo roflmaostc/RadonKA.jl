@@ -70,6 +70,18 @@ using Zygote
         @test ≈(sum(backproject(sinogram, [0], geometry=RadonFlexibleCircle(20, 0.01 .+[-1,0,1], 0.01 .+[-1,0,1]))) + 1, sum(backproject(sinogram, [0], geometry=RadonFlexibleCircle(20, 0.00 .+[-1,0,1], 0.00 .+[-1,0,1]))), rtol=0.001)
     end
 
+    @testset "Rays on grid lines are not lost" begin
+        for T in [Float32, Float64], N in [10, 11, 101]
+            geometry = RadonParallelCircle(N, [-1.5, -0.5, 0.5, 1.5])
+            angles = T[0, π / 2, π, 3π / 2, 2π]
+            sinogram = radon(ones(T, N, N), angles; geometry)
+            @test all(≈(sinogram[:, 1:1]), eachcol(sinogram) .|> c -> reshape(c, :, 1))
+            @test all(>(N - 3), sinogram)
+            # each ray deposits its full length
+            @test sum(backproject(ones(T, 4, 5), angles; geometry)) ≈ sum(sinogram)
+        end
+    end
+
     @testset "Exponential backproject" begin
 	    sinogram = zeros(Float64, (9, 1))
 	    sinogram[5, :] .= 1
