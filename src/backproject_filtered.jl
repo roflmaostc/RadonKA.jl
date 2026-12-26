@@ -29,6 +29,10 @@ end
 
 function _backproject(sinogram, θs, geometry, μ, filter::AbstractArray, ::Type{T}) where {T}
     p = plan_fft(sinogram, (1,))
+    # filter might be a normal vector or a range whereas the sinogram is a CuArray. fix it.
+    filter_device = similar(sinogram, eltype(filter), size(filter))
+    filter_device .= typeof(filter_device)(filter)
+    filter = filter_device
     sinogram = real(inv(p) * (p * sinogram .* ifftshift(filter)))
     return backproject(sinogram, θs; geometry, μ)
 end
