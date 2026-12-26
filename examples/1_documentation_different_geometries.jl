@@ -88,6 +88,42 @@ projected_extreme = backproject(sinogram, angles; geometry=geometry_extreme);
 # ╔═╡ 1e22032d-d57d-42d3-a9c5-9f2e94531346
 simshow(projected_extreme, γ=0.01)
 
+# ╔═╡ 63849f21-e287-4c5e-8600-8515d56fd59a
+md"# Full rectangular images"
+
+# ╔═╡ eecd8589-9fb9-4600-ac9c-7df63d733644
+geometry_rectangle = RadonParallelRectangle((200, 300), -150:149)
+
+# ╔═╡ 5318c00d-9d21-4a48-a2fd-f0e9b262a248
+begin
+	sinogram_rectangle = zeros(300, 1)
+	sinogram_rectangle[1:10:end] .= 1
+end
+
+# ╔═╡ 491fab23-5d94-4b6f-b0db-8a2271b91ed6
+projection_rectangle = backproject(sinogram_rectangle, [π / 6]; geometry=geometry_rectangle);
+
+# ╔═╡ 87a594ec-ce7b-4e57-b59e-4585d8c13919
+simshow(projection_rectangle)
+
+# ╔═╡ 913cd45c-2f44-4205-883b-89d4e0ffbdf6
+md"## Different center of rotation"
+
+# ╔═╡ 1c7ae754-b282-4130-b3d6-11607b23a851
+geometry_center = RadonParallelRectangle((200, 300), -50:10:50, center=(50, 100))
+
+# ╔═╡ f1f64829-098e-4671-aa11-84c568db0cb1
+simshow(backproject(ones(11, 3), [0, π / 4, π / 2]; geometry=geometry_center))
+
+# ╔═╡ f2dbcce2-1878-48c3-966e-8d49e99b37be
+md"## Fan beam with a point source and a flat detector"
+
+# ╔═╡ f82acb80-af54-4b46-9909-f5e68d982f57
+geometry_source = RadonFlexibleRectangle((200, 300), zeros(31), -300:20:300, distance=(150, 150))
+
+# ╔═╡ a1804c02-1753-467c-b7ba-95b4ce3aea45
+simshow(backproject(ones(31, 1), [0]; geometry=geometry_source))
+
 # ╔═╡ 17d64cfb-2aca-4998-8028-cbc8509f5459
 md"# Using Different weighting
 For example, if in your application some rays are stronger than others you can include weight factor array into the API.
@@ -173,6 +209,17 @@ See the other notebooks how to set it up."
 # ╠═7b0c8263-50d0-4569-96cb-297b4746ece3
 # ╠═0756e11b-35ca-4eef-be48-52b8b5c098cd
 # ╠═1e22032d-d57d-42d3-a9c5-9f2e94531346
+# ╟─63849f21-e287-4c5e-8600-8515d56fd59a
+# ╠═eecd8589-9fb9-4600-ac9c-7df63d733644
+# ╠═5318c00d-9d21-4a48-a2fd-f0e9b262a248
+# ╠═491fab23-5d94-4b6f-b0db-8a2271b91ed6
+# ╠═87a594ec-ce7b-4e57-b59e-4585d8c13919
+# ╟─913cd45c-2f44-4205-883b-89d4e0ffbdf6
+# ╠═1c7ae754-b282-4130-b3d6-11607b23a851
+# ╠═f1f64829-098e-4671-aa11-84c568db0cb1
+# ╟─f2dbcce2-1878-48c3-966e-8d49e99b37be
+# ╠═f82acb80-af54-4b46-9909-f5e68d982f57
+# ╠═a1804c02-1753-467c-b7ba-95b4ce3aea45
 # ╟─17d64cfb-2aca-4998-8028-cbc8509f5459
 # ╠═72209fb0-e671-402a-adc4-bef553d81721
 # ╠═45b82171-c581-4fcf-9695-bc51464a2172

@@ -1,7 +1,6 @@
 # RadonKA.jl
 A simple and fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
-It offers multithreading and CUDA support and outperforms any existing Julia Radon transforms (at least the ones we are aware of). 
-On CUDA it is faster much than Matlab and it offers the same or faster speed than ASTRA.
+It offers multithreading and CUDA support. For parallel beams and 3D arrays it is about twice as fast on a GPU as torch-radon, the fastest of the other libraries we tested. See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark).
 
 #### ⚠️ This package is still very young. I would be happy to receive any feedback or if we can improve anything, just open an issue! ⚠️
 
@@ -12,15 +11,15 @@ On CUDA it is faster much than Matlab and it offers the same or faster speed tha
 
 
 # Quick Overview
-* [x] For 2D and 3D arrays 
-* [x] parallel `radon` and `backproject` (`?RadonParallelCircle`)
-* [x] attenuated `radon` and `backproject` (see the parameter `μ`) and see this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference)
-* [x] arbitrary 2D geometries where starting and endpoint of each ray can be specified (fan beam could be a special case of this) (`?RadonFlexibleCircle`)
-* [x] full quadratic and rectangular images, not only the part within a circle (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
-* [x] different strength weighting of rays 
-* [x] based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
-* [x] registered adjoint rules for both `radon` and `backproject` with ChainRulesCore.jl, hence automatic differentiation (AD) compatible.
-* [x] high performance on CPUs and GPUs, see the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark).
+* [x] 2D and 3D arrays
+* [x] parallel rays (`?RadonParallelCircle`)
+* [x] arbitrary rays where the start and end point can be specified, e.g. fan beams (`?RadonFlexibleCircle`)
+* [x] full images of any size, not only the part within a circle (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
+* [x] attenuated `radon` and `backproject`, see the parameter `μ` and this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
+* [x] different weights for each ray
+* [x] runs on CPUs and GPUs, based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
+* [x] `radon` and `backproject` are exact adjoints and have registered rules in ChainRulesCore.jl, hence they are compatible with automatic differentiation
+* [x] high performance, see the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark)
 * [x] simple and extensible API
 
 # Installation
@@ -37,20 +36,20 @@ using RadonKA, ImageShow, ImageIO, TestImages
 img = Float32.(testimage("resolution_test_512"))
 angles = range(0f0, 2f0π, 500)[begin:end-1]
 
-# 0.085398 seconds (260 allocations: 1.006 MiB)
+# 0.015644 seconds
 @time sinogram = radon(img, angles);
-# 0.127043 seconds (251 allocations: 1.036 MiB)
-@time backproject = RadonKA.backproject(sinogram, angles);
+# 0.017394 seconds
+@time img_backproject = backproject(sinogram, angles);
 
 simshow(sinogram)
-simshow(backproject)
+simshow(img_backproject)
 
 using CUDA
 img_c = CuArray(img)
-# 0.003363 seconds (244 CPU allocations: 18.047 KiB) (7 GPU allocations: 1007.934 KiB, 0.96% memmgmt time)
-CUDA.@time sinogram = radon(img_c, angles);
-# 0.005928 seconds (218 CPU allocations: 16.109 KiB) (7 GPU allocations: 1.012 MiB, 0.49% memmgmt time)
-CUDA.@time backproject = RadonKA.backproject(sinogram, angles);
+# 0.000620 seconds
+CUDA.@time sinogram_c = radon(img_c, angles);
+# 0.001215 seconds
+CUDA.@time backproject(sinogram_c, angles);
 ```
 <a  href="docs/src/assets/sinogram.png"><img src="docs/src/assets/sinogram.png"  width="300"></a>
 <a  href="docs/src/assets/radonka_backproject.png"><img src="docs/src/assets/radonka_backproject.png"  width="308"></a>
@@ -101,11 +100,9 @@ You can also join [my conference room](https://epfl.zoom.us/my/wechsler). Give m
 # Similar packages
 
 ## Python
-There is [TIGRE](https://github.com/CERN/TIGRE) and [ASTRA](https://github.com/astra-toolbox/astra-toolbox) which both offer more functionality for classic CT problems.
-They also feature GPU acceleration, however we did not observe that they outperform this package. Also, they don't allow to calculate the attenuated Radon transform
-and don't allow for arbitrary ray geometries, as we do.
-The fastest implementation we found, is the [unmaintained torch-radon](https://github.com/matteo-ronchetti/torch-radon). Its kernels are written in CUDA C code and offer a PyTorch interface.
-There is a [torch-radon fork](https://github.com/carterbox/torch-radon) which allows to run it with newer versions. It offers no attenuated Radon transform.
+[TIGRE](https://github.com/CERN/TIGRE), [ASTRA](https://github.com/astra-toolbox/astra-toolbox) and [LEAP](https://github.com/LLNL/LEAP) offer more functionality for classic CT problems, like cone beams and reconstruction algorithms.
+[torch-radon](https://github.com/carterbox/torch-radon) (maintained fork) has a PyTorch interface. Its backprojection of fan beams is faster than ours, but not the exact adjoint.
+See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for a comparison.
 
 
 ## Julia

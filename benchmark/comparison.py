@@ -1,0 +1,264 @@
+"""
+Benchmark of ASTRA, torch-radon, TIGRE and LEAP (GPU), and of ASTRA and scikit-image (CPU). `comparison.jl` does the same for RadonKA.jl.
+
+    python comparison.py gpu        # torch-radon, ASTRA, TIGRE
+    python comparison.py leap
+    python comparison.py cpu
+
+Used versions:
+- torch-radon 4.0:   conda install -c conda-forge carterbox-torch-radon
+- ASTRA 2.6:         pip install astra-toolbox
+- TIGRE 3.4:         wheel from https://github.com/CERN/TIGRE/releases
+- LEAP 1.26:         conda install -c conda-forge leapct (separate environment)
+- scikit-image 0.26: pip install scikit-image
+
+All GPU libraries get and return arrays which are already on the GPU, so no transfer between CPU and GPU is included.
+Besides the time, the script prints
+- error:    relative error of the sinogram of Gaussians with respect to the analytical solution. This also shows that the geometry is correct.
+- mismatch: |<Ax, Ax> - <x, BAx>| / <Ax, Ax> for normally distributed x. 0 if the backprojection B is the adjoint of the projection A.
+"""
+import sys
+import time
+
+import numpy as np
+
+N_ANGLES = 500
+SIZES = [(1920, 1), (512, 100)]
+ANGLES = np.linspace(0, 2 * np.pi, N_ANGLES, endpoint=False).astype(np.float32)
+# Gaussians: amplitude, x, y, σ. Relative to the size of the image
+BLOBS = [(1.0, 0.1, 0.05, 0.05), (0.7, -0.2, 0.15, 0.03), (0.5, 0.05, -0.25, 0.08)]
+
+
+def fan(N):
+    """distance of the source and the detector to the center, number of detector pixels"""
+    return 2 * N, N, 2 * N
+
+
+def phantom(N, Nz):
+    x = np.arange(N) - (N - 1) / 2
+    X, Y = np.meshgrid(x, x)
+    img = sum(a * np.exp(-((X - x0 * N) ** 2 + (Y - y0 * N) ** 2) / (2 * (s * N) ** 2)) for a, x0, y0, s in BLOBS)
+    return np.repeat(img[None].astype(np.float32), Nz, axis=0)
+
+
+def analytical(N, geometry, sign, flip, offset):
+    """Sinogram (angles, detector) for the different conventions of the libraries"""
+    α = sign * ANGLES[:, None] + offset
+    if geometry == "parallel":
+        h = np.arange(N)[None] - (N - 1) / 2
+        if flip:
+            h = -h
+    else:
+        source, detector, n = fan(N)
+        u = np.arange(n)[None] - (n - 1) / 2
+        if flip:
+            u = -u
+        γ = np.arctan(u / (source + detector))
+        h, α = source * np.sin(γ), α + γ
+    return sum(a * np.sqrt(2 * np.pi) * s * N * np.exp(-(h - N * (x0 * np.cos(α) + y0 * np.sin(α))) ** 2 / (2 * (s * N) ** 2))
+               for a, x0, y0, s in BLOBS)
+
+
+def error(sinogram, N, geometry):
+    candidates = (analytical(N, geometry, sign, flip, k * np.pi / 2) for sign in (1, -1) for flip in (0, 1) for k in range(4))
+    return min(np.linalg.norm(sinogram - c) / np.linalg.norm(c) for c in candidates)
+
+
+def minimum_time(f, sync, budget=5):
+    def call():
+        t = time.perf_counter()
+        f()
+        sync()
+        return time.perf_counter() - t
+
+    warmup = call()
+    if warmup > 20:
+        return warmup
+    times = [call()]
+    while len(times) < 3 or (sum(times) < budget and len(times) < 50):
+        times.append(call())
+    return min(times)
+
+
+def report(name, geometry, N, Nz, t_radon, t_back, err, mismatch):
+    t_radon, t_back = (f"{1000 * t:.1f}ms" if t < 1 else f"{t:.2f}s" for t in (t_radon, t_back))
+    print(f"| ({N}, {N}{'' if Nz == 1 else f', {Nz}'}) | {geometry} | {name} | {t_radon} | {t_back} | {err:.1e} | {mismatch:.1e} |", flush=True)
+
+
+# ---------------------------------------------------------------------------------------------------
+# Each function returns the projection and the backprojection. Shape of the image: (Nz, N, N)
+
+def torch_radon_operators(N, Nz, geometry):
+    """slices are the batch dimension"""
+    import torch
+    import torch_radon
+    volume = torch_radon.Volume2D()
+    volume.set_size(N, N)
+    angles = torch.tensor(ANGLES, device="cuda")
+    if geometry == "parallel":
+        radon = torch_radon.ParallelBeam(N, angles, volume=volume)
+    else:
+        source, detector, n = fan(N)
+        radon = torch_radon.FanBeam(n, angles, source, detector, det_spacing=1.0, volume=volume)
+    # shape of the sinogram (Nz, angles, detector)
+    return radon.forward, radon.backward, lambda y: y[0]
+
+
+def astra_operators(N, Nz, geometry):
+    import astra
+    import astra.experimental as experimental
+    import torch
+    if geometry == "parallel" and Nz > 1:
+        volume = astra.create_vol_geom(N, N, Nz)
+        projection = astra.create_proj_geom("parallel3d", 1.0, 1.0, Nz, N, ANGLES)
+        projector = astra.create_projector("cuda3d", projection, volume)
+        sinogram = torch.empty((Nz, N_ANGLES, N), device="cuda")
+        img = torch.empty((Nz, N, N), device="cuda")
+
+        def forward(x):
+            experimental.direct_FP3D(projector, x, sinogram)
+            return sinogram
+
+        def backward(y):
+            experimental.direct_BP3D(projector, img, y)
+            return img
+        return forward, backward, lambda y: y[0]
+
+    # The fan beam geometry is only available in 2D
+    volume = astra.create_vol_geom(N, N)
+    if geometry == "parallel":
+        n = N
+        projection = astra.create_proj_geom("parallel", 1.0, N, ANGLES)
+    else:
+        source, detector, n = fan(N)
+        projection = astra.create_proj_geom("fanflat", 1.0, n, ANGLES, source, detector)
+    projector = astra.create_projector("cuda", projection, volume)
+    sinogram = torch.empty((Nz, N_ANGLES, n), device="cuda")
+    img = torch.empty((Nz, N, N), device="cuda")
+
+    def forward(x):
+        for i in range(Nz):
+            experimental.direct_FP2D(projector, x[i], sinogram[i])
+        return sinogram
+
+    def backward(y):
+        for i in range(Nz):
+            experimental.direct_BP2D(projector, img[i], y[i])
+        return img
+    return forward, backward, lambda y: y[0]
+
+
+def tigre_operators(projection_type):
+    def operators(N, Nz, geometry):
+        import tigre
+        if geometry != "parallel":
+            return None
+        geo = tigre.geometry(mode="parallel", nVoxel=np.array([Nz, N, N]))
+        # source and detector have to be outside of the image, by default they depend on the number of slices
+        geo.DSO, geo.DSD = np.float32(N), np.float32(2 * N)
+        # shape of the sinogram (angles, Nz, detector)
+        return (lambda x: tigre.Ax(x, geo, ANGLES, projection_type),
+                lambda y: tigre.Atb(y, geo, ANGLES, "matched"), lambda y: y[:, 0])
+    return operators
+
+
+def leap_operators(N, Nz, geometry):
+    import torch
+    from leapctype import tomographicModels
+    leap = tomographicModels()
+    leap.set_gpu(0)
+    degrees = leap.setAngleArray(N_ANGLES, 360.0)
+    if geometry == "parallel":
+        n = N
+        leap.set_parallelbeam(N_ANGLES, Nz, n, 1.0, 1.0, 0.5 * (Nz - 1), 0.5 * (n - 1), degrees)
+    else:
+        source, detector, n = fan(N)
+        leap.set_fanbeam(N_ANGLES, Nz, n, 1.0, 1.0, 0.5 * (Nz - 1), 0.5 * (n - 1), degrees, source, source + detector)
+    leap.set_volume(N, N, Nz, 1.0, 1.0)
+    sinogram = torch.empty((N_ANGLES, Nz, n), device="cuda")
+    img = torch.empty((Nz, N, N), device="cuda")
+    return lambda x: leap.project(sinogram, x), lambda y: leap.backproject(y, img), lambda y: y[:, 0]
+
+
+def benchmark_gpu(libraries):
+    import torch
+    sync = torch.cuda.synchronize
+    for N, Nz in SIZES:
+        for geometry in ("parallel", "fan"):
+            for name, operators in libraries:
+                ops = operators(N, Nz, geometry)
+                if ops is None:
+                    continue
+                forward, backward, first_slice = ops
+                x = torch.tensor(phantom(N, Nz), device="cuda")
+                y = forward(x)
+                err = error(first_slice(y).cpu().numpy(), N, geometry)
+                # adjoint
+                torch.manual_seed(0)
+                x = torch.randn_like(x)
+                y = forward(x).clone()
+                a = torch.sum(y.double() ** 2).item()
+                b = torch.sum(x.double() * backward(y)).item()
+                report(name, geometry, N, Nz, minimum_time(lambda: forward(x), sync), minimum_time(lambda: backward(y), sync),
+                       err, abs(a - b) / a)
+                del x, y, forward, backward, ops
+                torch.cuda.empty_cache()
+
+
+def astra_cpu(kind):
+    def operators(N, geometry):
+        import astra
+        volume = astra.create_vol_geom(N, N)
+        if geometry == "parallel":
+            projection = astra.create_proj_geom("parallel", 1.0, N, ANGLES)
+            projector = astra.create_projector(kind, projection, volume)
+        else:
+            source, detector, n = fan(N)
+            projection = astra.create_proj_geom("fanflat", 1.0, n, ANGLES, source, detector)
+            projector = astra.create_projector(kind + "_fanflat", projection, volume)
+        operator = astra.OpTomo(projector)
+        return operator.FP, operator.BP
+    return operators
+
+
+def skimage_cpu(N, geometry):
+    from skimage.transform import iradon, radon
+    if geometry != "parallel":
+        return None
+    degrees = np.rad2deg(ANGLES)
+    return (lambda x: radon(x, degrees, circle=True, preserve_range=True).T,
+            lambda y: iradon(y.T, degrees, filter_name=None, circle=True, preserve_range=True) * (2 * N_ANGLES / np.pi))
+
+
+def benchmark_cpu():
+    for N, Nz in SIZES:
+        for geometry in ("parallel", "fan"):
+            for name, operators in [("ASTRA (line)", astra_cpu("line")), ("scikit-image", skimage_cpu)]:
+                ops = operators(N, geometry)
+                if ops is None:
+                    continue
+                forward, backward = ops
+                y = forward(phantom(N, 1)[0])
+                err = error(y, N, geometry)
+                rng = np.random.default_rng(0)
+                x = rng.standard_normal((N, N), dtype=np.float32)
+                if name == "scikit-image":
+                    x *= np.hypot(*np.meshgrid(np.arange(N) - N // 2, np.arange(N) - N // 2)) < N // 2 - 1
+                y = forward(x)
+                a, b = np.sum(y.astype(float) ** 2), np.sum(x.astype(float) * backward(y))
+                loop = lambda f, z: [f(z) for _ in range(Nz)]
+                sync = lambda: None
+                report(name, geometry, N, Nz, minimum_time(lambda: loop(forward, x), sync, 1),
+                       minimum_time(lambda: loop(backward, y), sync, 1), err, abs(a - b) / a)
+
+
+if __name__ == "__main__":
+    print("| Array | Geometry | Library | Radon | Backprojection | Error | Adjoint mismatch |")
+    print("|-------|----------|---------|-------|----------------|-------|------------------|")
+    if "cpu" in sys.argv:
+        benchmark_cpu()
+    elif "leap" in sys.argv:
+        benchmark_gpu([("LEAP", leap_operators)])
+    else:
+        benchmark_gpu([("torch-radon", torch_radon_operators), ("ASTRA", astra_operators),
+                       ("TIGRE (Siddon)", tigre_operators("Siddon")), ("TIGRE (interpolated)", tigre_operators("interpolated"))])

@@ -1,162 +1,168 @@
-# Specify Different Geometries and Absorption
-RadonKA.jl offers four different geometries right now:
+# Geometries, Weights and Absorption
 
-|               | circle within a quadratic image  | full rectangular image           |
-|---------------|----------------------------------|----------------------------------|
-| parallel rays | [`RadonParallelCircle`](@ref)    | [`RadonParallelRectangle`](@ref) |
-| arbitrary rays| [`RadonFlexibleCircle`](@ref)    | [`RadonFlexibleRectangle`](@ref) |
+RadonKA.jl offers four geometries:
 
-All of them work with 2D and 3D arrays, `radon`, `backproject`, `backproject_filtered`, weights, absorption, automatic differentiation and on GPUs.
-See also this [pluto notebook](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples/documentation_different_geometries.jl)
+|                | circle within a quadratic image | full image of any size           |
+|----------------|---------------------------------|----------------------------------|
+| parallel rays  | [`RadonParallelCircle`](@ref)   | [`RadonParallelRectangle`](@ref) |
+| arbitrary rays | [`RadonFlexibleCircle`](@ref)   | [`RadonFlexibleRectangle`](@ref) |
 
-The simple and default interface is `RadonParallelCircle`. This traces the rays parallel through the volume.
-However, only rays inside a circle of the image are considered.
+`RadonParallelCircle` is the default. All geometries work with 2D and 3D arrays, on CPUs and GPUs, and with `radon`, `backproject`,
+`backproject_filtered`, weights, absorption and automatic differentiation.
 
-## RadonParallelCircle
-See also the [`RadonParallelCircle`](@ref) docstring.
-The essence is the specification of a range or vector where the incoming position of a ray is.
-This is with respect to the center pixel at `div(N, 2) +1`.
+The following examples backproject some rays from the angle 0, so the images show the path of the rays.
+There is also a [Pluto notebook](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples/1_documentation_different_geometries.jl).
 
-### Parallel
-The first example is the default. Just a parallel ray geometry.
 ```julia
+using RadonKA, ImageShow, ImageIO
+
 angles = [0]
 
-# output image size
+# size of the image
 N = 200
 
 sinogram = zeros((N - 1, length(angles)))
 sinogram[1:5:end] .= 1
-
-geometry_parallel = RadonParallelCircle(N, -(N-1)÷2:(N-1)÷2)
-
-projection_parallel = backproject(sinogram, angles; geometry=geometry_parallel);
-
-simshow(projection_parallel)
 ```
-![](../assets/parallel_geometry.png)
 
-### Parallel Small
+## `RadonParallelCircle`
+The rays are parallel, and only the part of the image within a circle is considered.
+The range or vector specifies the positions of the rays with respect to the center pixel `N ÷ 2 + 1`.
 
+```julia
+geometry = RadonParallelCircle(N, -(N-1)÷2:(N-1)÷2)
+
+projection = backproject(sinogram, angles; geometry)
+
+simshow(projection)
+```
+![](assets/parallel_geometry.png)
+
+The detector can be smaller than the image:
 ```julia
 sinogram_small = zeros((99, length(angles)))
 sinogram_small[1:3:end] .= 1
 
-geometry_small = RadonParallelCircle(200, -49:49)
+geometry_small = RadonParallelCircle(N, -49:49)
 
-projection_small = backproject(sinogram_small, angles; geometry=geometry_small);
+projection_small = backproject(sinogram_small, angles; geometry=geometry_small)
 
 simshow(projection_small)
 ```
-![](../assets/parallel_geometry_small.png)
+![](assets/parallel_geometry_small.png)
 
 
 ## `RadonFlexibleCircle`
-See also the [`RadonFlexibleCircle`](@ref) docstring.
-This interface has a simple API but is quite powerful.
-The first range indicates the position upon entrance in the circle.
-The second range indicates the position upon exit of the circle.
+Each ray is specified by two points on the circle.
+The first range indicates the positions where the rays enter the circle, the second one where they leave it.
 
-### fan Beam
 ```julia
 geometry_fan = RadonFlexibleCircle(N, -(N-1)÷2:(N-1)÷2, range(-(N-1)÷4, (N-1)÷4, N-1))
 
-projected_fan = backproject(sinogram, angles; geometry=geometry_fan);
+projection_fan = backproject(sinogram, angles; geometry=geometry_fan)
 
-simshow(projected_fan, γ=0.01)
+simshow(projection_fan, γ=0.01)
 ```
-![](../assets/parallel_geometry_cone.png)
+![](assets/parallel_geometry_cone.png)
 
+All rays can also meet in one point:
 ```julia
-geometry_extreme = RadonFlexibleCircle(N, -(N-1)÷2:(N-1)÷2, zeros((199,)))
+geometry_extreme = RadonFlexibleCircle(N, -(N-1)÷2:(N-1)÷2, zeros(N-1))
 
-projected_extreme = backproject(sinogram, angles; geometry=geometry_extreme);
+projection_extreme = backproject(sinogram, angles; geometry=geometry_extreme)
 
-simshow(projected_extreme, γ=0.01)
+simshow(projection_extreme, γ=0.01)
 ```
-![](../assets/parallel_geometry_extreme.png)
+![](assets/parallel_geometry_extreme.png)
+
 
 ## `RadonParallelRectangle`
-See also the [`RadonParallelRectangle`](@ref) docstring.
-The rays pass the full image, so nothing is cut off by a circle and the image can have any size.
-Per default, there are enough rays to cover the full diagonal of the image.
+The rays are parallel and pass the full image, which can have any size.
 
 ```julia
-img = rand(Float32, 200, 300)
-angles = range(0f0, 1f0π, 401)[1:end-1]
+sinogram_rectangle = zeros(300, 1)
+sinogram_rectangle[1:10:end] .= 1
 
-geometry = RadonParallelRectangle(size(img))
+geometry_rectangle = RadonParallelRectangle((200, 300), -150:149)
 
-# size (363, 400)
-sinogram = radon(img, angles; geometry)
-# size (200, 300)
-img_backprojected = backproject(sinogram, angles; geometry)
+projection_rectangle = backproject(sinogram_rectangle, [π / 6]; geometry=geometry_rectangle)
+
+simshow(projection_rectangle)
 ```
+![](assets/rectangle_parallel.png)
 
-The positions of the rays, their weights and the center of rotation can be specified.
-There are no limits for the positions, rays which do not hit the image are 0.
+Without specifying the positions, `RadonParallelRectangle((200, 300))` has enough rays to cover the full diagonal of the image.
 
+The keyword `center` moves the center of rotation. Here, three angles are shown:
 ```julia
-# 801 rays with a distance of 0.5 pixels, the rotation axis is not in the center of the image
-geometry = RadonParallelRectangle((200, 300), -200:0.5:200, center=(90.5, 151))
-```
+geometry_center = RadonParallelRectangle((200, 300), -50:10:50, center=(50, 100))
 
-A quadratic image does not need the tuple, `RadonParallelRectangle(200)` is the same as `RadonParallelRectangle((200, 200))`.
+projection_center = backproject(ones(11, 3), [0, π / 4, π / 2]; geometry=geometry_center)
+
+simshow(projection_center)
+```
+![](assets/rectangle_center.png)
+
 
 ## `RadonFlexibleRectangle`
-See also the [`RadonFlexibleRectangle`](@ref) docstring.
-Each ray is specified by two points. They are located on two parallel lines on opposite sides of the center of rotation.
-The keyword `distance` is the distance of the lines to the center of rotation.
+Each ray is specified by two points on two parallel lines, one in front of the image and one behind it.
+`distance` contains the distances of both lines to the center of rotation.
 
-### Fan Beam Tomography
-A point source with a distance of 500 pixels to the center of rotation, and a flat detector with 601 pixels at a distance of 300 pixels:
+For example, a fan beam with a point source and a flat detector:
 ```julia
-geometry = RadonFlexibleRectangle((200, 300), zeros(601), -300:300, distance=(500, 300))
-sinogram = radon(img, angles; geometry)
-```
+source = zeros(31)
+detector = -300:20:300
 
-# Using Different weighting
-For example, if in your application some rays are stronger than others you can include weight factor array into the API.
+geometry_source = RadonFlexibleRectangle((200, 300), source, detector, distance=(150, 150))
+
+projection_source = backproject(ones(31, 1), angles; geometry=geometry_source)
+
+simshow(projection_source)
+```
+![](assets/rectangle_fan.png)
+
+
+## Weights
+If some rays are stronger than others, each geometry accepts an array with weights as the last argument.
 
 ```julia
 geometry_weight = RadonParallelCircle(N, -(N-1)÷2:(N-1)÷2, abs.(-(N-1)÷2:(N-1)÷2))
-projection_weight = backproject(sinogram, angles; geometry=geometry_weight);
+
+projection_weight = backproject(sinogram, angles; geometry=geometry_weight)
 
 simshow(projection_weight)
 ```
-![](../assets/weights.png)
+![](assets/weights.png)
 
-### Absorption
 
-The ray gets some attenuation with `exp(-μ*x)` where `x` is the distance traveled to the entry point of the circle. `μ` is in units of pixel.
-For the rectangular geometries, `x` is the distance to the edge of the image. Therefore, the attenuation of the same point depends on the 
-shape of the image. If the absorbing medium does not fill the full image, use an array for `μ` as described below.
+## Absorption
+The rays are attenuated with `exp(-μ * x)`, where `x` is the distance to the point where the ray enters the circle or the rectangle. 
+`μ` is in units of 1 / pixel.
 
 ```julia
-projected_exp = backproject(sinogram, angles; geometry=geometry_extreme, μ=0.04);
+projection_exp = backproject(sinogram, angles; geometry=geometry_extreme, μ=0.04)
 
-simshow(projected_exp)
+simshow(projection_exp)
 ```
-![](../assets/parallel_geometry_mu.png)
+![](assets/parallel_geometry_mu.png)
 
 
 ### Spatially Varying Absorption
-
-The ray gets some attenuation with `exp(-μ*x)` where `μ` varies spatially.
-To represent this spatial variation, we can simply use an array for μ.
+If the absorption depends on the position, `μ` is an array with the same size as the image.
 
 ```julia
-μ = 0.5 .* box((N, N), (2, 50));
+using IndexFunArrays
+
+μ = 0.5 .* box((N, N), (2, 50))
 
 simshow(μ)
 ```
-![](../assets/mu_spatially.png)
-
+![](assets/mu_spatially.png)
 
 ```julia
-projected_1 = backproject(sinogram, angles, μ=μ);
-projected_2 = backproject(sinogram, angles .+ π / 4, μ=μ);
+projection_1 = backproject(sinogram, angles; μ)
+projection_2 = backproject(sinogram, angles .+ π / 4; μ)
 
-[simshow(projected_1) simshow(projected_2)]
+[simshow(projection_1) simshow(projection_2)]
 ```
-![](../assets/mu_spatially_backprojected.png)
+![](assets/mu_spatially_backprojected.png)

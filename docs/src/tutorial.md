@@ -1,17 +1,17 @@
 # Tutorial
 
-We offer some examples on [GitHub](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples). 
-To run them, git clone the whole repository.
-Then do:
+There are several notebooks with examples on [GitHub](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples). 
+To run them, clone the repository, start Julia in the folder `examples` and do:
 ```julia
-(@v1.9) pkg> activate examples/
-  Activating project at `~/.julia/dev/RadonKA.jl/examples`
+julia> using Pkg; Pkg.activate("."); Pkg.instantiate()
 
 julia> using Pluto; Pluto.run()
 ```
 
+The times below were measured with an AMD Ryzen 9 5900X (24 threads) and a NVIDIA GeForce RTX 3060. The first call takes longer because of the compilation.
+
 ## Radon transform
-The radon transform only requires the image (or volume) and some angles:
+The Radon transform only requires an image and some angles:
 ```julia
 using RadonKA, ImageShow, ImageIO, TestImages
 
@@ -19,93 +19,88 @@ img = Float32.(testimage("resolution_test_512"))
 
 angles = range(0f0, 2f0π, 500)[begin:end-1]
 
-# 0.196049 seconds (145 allocations: 1009.938 KiB)
+# 0.015644 seconds
 @time sinogram = radon(img, angles);
-```
-![](../assets/sinogram.png)
-
-# adjoint Radon (backproject) transform
-```julia
-# 0.268649 seconds (147 allocations: 1.015 MiB)
-@time backproject = RadonKA.backproject(sinogram, angles);
 
 # in Pluto or Jupyter
 simshow(sinogram)
-
-[simshow(img) simshow(backproject)]
 ```
-Left is the original sample and right the simple backprojection.
-![](../assets/sample_backproject.png)
+![](assets/sinogram.png)
 
-## Odd sized arrays
-For the `backproject` of an odd-sized array is an ambiguity since we don't know 
-whether the original array was even-sized or odd.
-As default, we return an even-sized array.
-But this can be changed with the following:
+## Backprojection (adjoint Radon transform)
+```julia
+# 0.017394 seconds
+@time img_backproject = backproject(sinogram, angles);
+
+[simshow(img) simshow(img_backproject)]
 ```
-julia> x = randn((5,5));
+Left is the original image and right the simple backprojection.
+![](assets/sample_backproject.png)
 
-julia> y = radon(x, range(0,2π, 5))
-5×5 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
- -0.428792   -2.37766   -0.0232206  -1.71798   -0.428792
-  0.887089    2.63651   -0.342234    0.831      0.887089
- -1.62588    -0.519691   0.751784   -0.496471   0.0921012
- -0.40562    -0.508413   0.301532    3.64494   -0.40562
- -0.0232206  -1.71798   -0.428792   -2.37766   -0.0232206
-
-julia> backproject(y, range(0, 2π, 5))
-6×6 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
- 0.0   0.0       0.0        0.0        0.0        0.0
- 0.0   0.0       0.220737  -4.31006   -0.250533   0.0
- 0.0   0.608334  2.3983    -0.459407  -0.830887  -0.372184
- 0.0  -2.30254   1.05955   -1.79816   -2.16964   -0.589353
- 0.0   2.66828   8.35716    5.49946    5.12798    1.93006
- 0.0   0.0       1.29879   -5.53732   -0.593869   0.0
-
-julia> backproject(y, range(0, 2π, 5), geometry=RadonParallelCircle(5, -size(y,1)÷2:size(y,1)÷2))
-5×5 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
-  0.0       0.220737  -4.31006   -0.250533   0.0
-  0.608334  2.3983    -0.459407  -0.830887  -0.372184
- -2.30254   1.05955   -1.79816   -2.16964   -0.589353
-  2.66828   8.35716    5.49946    5.12798    1.93006
-  0.0       1.29879   -6.28911   -0.593869   0.0
-```
-
-
-# Filtered Backprojection
+## Filtered backprojection
 In the absence of noise, the filtered backprojection works well:
 ```julia
-#   0.252915 seconds (171 allocations: 13.664 MiB)
-@time filtered_backproject = RadonKA.backproject_filtered(sinogram, angles);
+# 0.027191 seconds
+@time img_filtered = backproject_filtered(sinogram, angles);
+
+simshow(img_filtered)
 ```
-![](../assets/filtered.png)
+![](assets/filtered.png)
 
+## Rectangular images
+By default, the image has to be quadratic and only the part within a circle is considered. 
+With [`RadonParallelRectangle`](@ref) the full image is used, and it can have any size:
+```julia
+img_rectangle = img[1:350, :]
 
-# CUDA Support
-RadonKA.jl supports CUDA and usually provides a 10-20x speedup on typical RTX 3xxx or 4xxx GPUs.
-Pay attention that the element type of the array/img should be `Float32` for good speedup.
-In my case we used a AMD Ryzen 5 5600X 6-Core Processor and a CUDA RTX 3060 Super.
+geometry = RadonParallelRectangle(size(img_rectangle))
+
+sinogram_rectangle = radon(img_rectangle, angles; geometry)
+img_rectangle_filtered = backproject_filtered(sinogram_rectangle, angles; geometry)
+
+[simshow(img_rectangle) simshow(img_rectangle_filtered)]
+```
+![](assets/rectangle_filtered.png)
+
+See [Geometries, Weights and Absorption](geometries.md) for fan beams, absorption and more.
+
+## 3D arrays
+The transform is calculated along the first and second dimension, the third dimension is just a *batch* dimension.
+This is much faster than a loop over the slices.
+```julia
+volume = randn(Float32, (512, 512, 512))
+
+# 0.994501 seconds
+@time radon(volume, angles);
+```
+
+## CUDA
+Arrays on a GPU work the same way. The element type should be `Float32` for a good performance.
 ```julia
 using CUDA
 
-img_c = CuArray(img);
-angles_c = CuArray(angles);
+img_c = CuArray(img)
 
-# 0.005611 seconds (8.95 k CPU allocations: 363.828 KiB) (2 GPU allocations: 998.047 KiB, 0.26% memmgmt time)
-CUDA.@time CUDA.@sync sinogram_c = radon(img_c, angles_c);
+# 0.000620 seconds
+CUDA.@time sinogram_c = radon(img_c, angles);
+
+volume_c = CuArray(volume)
+
+# 0.146980 seconds
+CUDA.@time radon(volume_c, angles);
 ```
 
-
-# 3D example
-Simply attach a third trailing dimension to the array. The radon transform is computed along the first and second dimension.
-The third dimension is just a *batch* dimension.
+## Odd sized arrays
+The size of a sinogram is odd for even and for odd sized images. Therefore, `backproject` does not know the size of the original image, 
+and returns an even sized array per default. Specify the geometry to get an odd size:
 ```julia
-volume = randn(Float32,(512, 512, 512));
-volume_c = CuArray(randn(Float32,(512, 512, 512)));
+julia> x = randn((5, 5));
 
-# 86.795338 seconds (153 allocations: 498.039 MiB, 0.02% gc time)
-@time radon(volume, angles);
+julia> y = radon(x, range(0, 2π, 5));
 
-# 2.527153 seconds (8.95 k CPU allocations: 363.703 KiB) (2 GPU allocations: 498.027 MiB, 0.06% memmgmt time)
-CUDA.@time CUDA.@sync radon(volume_c, angles_c);
+julia> size(backproject(y, range(0, 2π, 5)))
+(6, 6)
+
+julia> size(backproject(y, range(0, 2π, 5), geometry=RadonParallelCircle(5, -2:2)))
+(5, 5)
 ```

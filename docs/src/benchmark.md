@@ -1,316 +1,111 @@
-# Benchmark and Comparison with Matlab, Astra, torch-radon
-Tested on a AMD Ryzen 9 5900X 12-Core Processor with 24 Threads and a NVIDIA GeForce RTX 3060 on Ubuntu 22.04.
-The times of RadonKA.jl were measured with Julia 1.13.5 and CUDA.jl 6.4, the ones of the other packages are older (early 2024).
+# Benchmark
+All benchmarks were done with an AMD Ryzen 9 5900X (24 threads) and a NVIDIA GeForce RTX 3060 on Ubuntu, with `Float32` and 500 angles.
+RadonKA.jl was used with Julia 1.13.5 and CUDA.jl 6.4.
 
-# Results
+* 2D: image of size `(1920, 1920)`
+* 3D: volume of size `(512, 512, 100)`
 
-|                               |RadonKA.jl CPU | RadonKA.jl CUDA    | Matlab CPU | Astra CPU | Astra CUDA |torch-radon CUDA|
-|-------------------------------|---------------|-------------------|------------|-----------|-----------|----------------|
-|2D sample - Radon              |0.21s          |0.009s             |0.39s       |7.0s       |0.025s     |0.011s           | 
-|2D sample - Backprojection     |0.29s          |0.008s             |0.37s       |6.4s       |N/A        |0.008s           | 
-|3D sample - Radon              |0.20s          |0.028s             |9.01s       |N/A        |1.12s      |0.062s          |
-|3D sample - Backprojection     |0.69s          |0.039s             |3.24s       |N/A        |N/A        |0.063s          |
+## Comparison with other libraries
+All libraries calculate the same problem: the full quadratic image and as many parallel rays as pixels along one side.
+For the fan beam, the source has a distance of `2N` to the center and the detector has `2N` pixels.
+The sinograms agree with the analytical solution of a smooth phantom, the relative error of all GPU libraries is about 0.1 %.
+
+### GPU, parallel beam
+| | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D | Adjoint mismatch 2D |
+|:---|---:|---:|---:|---:|---:|
+| RadonKA.jl | 11.8 ms | 9.2 ms | **29.4 ms** | **34.9 ms** | < 0.01 % |
+| torch-radon 4.0 | **10.8 ms** | **8.8 ms** | 62.2 ms | 63.5 ms | 6.4 % |
+| ASTRA 2.6 | 11.0 ms | 11.3 ms | 70.6 ms | 68.5 ms | 6.3 % |
+| LEAP 1.26 | 37.2 ms | 28.6 ms | 200.4 ms | 110.4 ms | 0.042 % |
+| TIGRE 3.4, Siddon | 27.6 ms | 70.7 ms | 104.4 ms | 69.5 ms | 21 % |
+| TIGRE 3.4, interpolated | 74.0 ms | 71.0 ms | 257.6 ms | 70.2 ms | 1.4 % |
+
+### GPU, fan beam
+| | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D | Adjoint mismatch 2D |
+|:---|---:|---:|---:|---:|---:|
+| RadonKA.jl | **14.3 ms** | 82.4 ms | **45.1 ms** | 108.0 ms | < 0.01 % |
+| torch-radon 4.0 | 14.6 ms | **9.5 ms** | 96.6 ms | **65.6 ms** | 12 % |
+| ASTRA 2.6 | 19.3 ms | 119.7 ms | 197.0 ms | 920.6 ms | 12 % |
+| LEAP 1.26 | 80.0 ms | 65.7 ms | 451.3 ms | 465.7 ms | < 0.01 % |
+
+The input and the result stay on the GPU, so no transfers are included.
+The *adjoint mismatch* is the relative difference between ``\langle A x, A x \rangle`` and ``\langle x, B A x \rangle`` for normally distributed ``x``.
+It is 0 if the backprojection ``B`` is the exact adjoint of the Radon transform ``A``, which matters for gradient based optimization.
+torch-radon and ASTRA interpolate the sinogram during the backprojection, which is only an approximation of the adjoint.
+If this is acceptable, torch-radon is the fastest choice for the backprojection of fan beams.
+
+The fan beam of ASTRA is only available in 2D, so the slices are processed in a loop. TIGRE offers cone beams instead of a stack of fan beams.
+
+### CPU, parallel beam
+| | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D |
+|:---|---:|---:|---:|---:|
+| RadonKA.jl, 24 threads | **273.2 ms** | **335.0 ms** | **232.0 ms** | **752.1 ms** |
+| RadonKA.jl, 1 thread | 3.04 s | 2.94 s | 1.96 s | 3.37 s |
+| ASTRA 2.6, `line` | 6.37 s | 5.91 s | 46.97 s | 43.65 s |
+| scikit-image 0.26 | 17.41 s | 10.78 s | 124.47 s | 58.60 s |
+
+### CPU, fan beam
+| | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D |
+|:---|---:|---:|---:|---:|
+| RadonKA.jl, 24 threads | **410.3 ms** | **488.6 ms** | **314.3 ms** | **876.1 ms** |
+| RadonKA.jl, 1 thread | 4.90 s | 4.81 s | 3.33 s | 5.85 s |
+| ASTRA 2.6, `line` | 11.15 s | 10.16 s | 82.30 s | 75.43 s |
+
+ASTRA and scikit-image use a single thread and are called for each slice.
+
+!!! note
+    Reproduce the comparison with [`comparison.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.jl) and
+    [`comparison.py`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.py). 
+    For Matlab there is [`comparison.m`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.m).
+    Matlab R2023a (measured in 2024) needs 0.39 s and 0.37 s in 2D, and 9.0 s and 3.2 s in 3D on the same CPU.
 
 ## Geometries and absorption
-Comparison of version 0.6.3 (left) with the current implementation (right), 500 angles and `Float32`.
-Both evaluate the same operator. The rectangular geometries did not exist before.
-Reproduce it with `benchmark/benchmark.jl`.
+Comparison of the implementation of version 0.6.3 (left) with the current one (right) for the 3D volume. Both evaluate the same operator.
+The rectangular geometries did not exist before.
+Reproduce it with [`benchmark.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/benchmark.jl).
 
-### CUDA (RTX 3060)
-**(1920, 1920)**
-
+### GPU
 | Geometry | `μ` | Radon | Backprojection |
-|----------|-----|-------|----------------|
-| `RadonParallelCircle` | - | 76.5ms → 9.04ms (8.5x) | 558ms → 8.25ms (68x) |
-| `RadonParallelCircle` | constant | 79.4ms → 10.3ms (7.7x) | 553ms → 19ms (29x) |
-| `RadonParallelCircle` | array | 544ms → 26.5ms (21x) | 998ms → 51.3ms (19x) |
-| `RadonFlexibleCircle` | - | 51.1ms → 9.94ms (5.1x) | 499ms → 48.1ms (10x) |
-| `RadonFlexibleCircle` | constant | 56.5ms → 11.3ms (5x) | 498ms → 50.5ms (9.9x) |
-| `RadonFlexibleCircle` | array | 499ms → 28.5ms (18x) | 942ms → 58.8ms (16x) |
-| `RadonFlexibleCircle`, crossing rays | - | 49.4ms → 9.79ms (5x) | 329ms → 61.5ms (5.3x) |
-| `RadonFlexibleCircle`, crossing rays | constant | 58.1ms → 12.5ms (4.7x) | 330ms → 63.3ms (5.2x) |
-| `RadonFlexibleCircle`, crossing rays | array | 317ms → 29.1ms (11x) | 694ms → 73.9ms (9.4x) |
-| `RadonParallelRectangle` | - | 12.2ms | 9.61ms |
-| `RadonParallelRectangle` | constant | 14.4ms | 54ms |
-| `RadonParallelRectangle` | array | 31.8ms | 62.4ms |
-| `RadonFlexibleRectangle` | - | 8.95ms | 54.9ms |
-| `RadonFlexibleRectangle` | constant | 12.9ms | 56.9ms |
-| `RadonFlexibleRectangle` | array | 30.6ms | 67.5ms |
+|:---|:---|---:|---:|
+| `RadonParallelCircle` | - | 263 ms → 27.6 ms (9.5x) | 635 ms → 38.7 ms (16x) |
+| `RadonParallelCircle` | constant | 319 ms → 30.5 ms (10x) | 642 ms → 56.6 ms (11x) |
+| `RadonParallelCircle` | array | 622 ms → 87.8 ms (7.1x) | 956 ms → 308 ms (3.1x) |
+| `RadonFlexibleCircle` | - | 286 ms → 29.7 ms (9.6x) | 734 ms → 74.6 ms (9.8x) |
+| `RadonFlexibleCircle` | constant | 348 ms → 33 ms (11x) | 744 ms → 86.1 ms (8.6x) |
+| `RadonFlexibleCircle` | array | 599 ms → 98 ms (6.1x) | 1.05 s → 368 ms (2.9x) |
+| `RadonFlexibleCircle`, crossing rays | - | 311 ms → 31.8 ms (9.8x) | 803 ms → 405 ms (2x) |
+| `RadonFlexibleCircle`, crossing rays | constant | 382 ms → 35.4 ms (11x) | 815 ms → 414 ms (2x) |
+| `RadonFlexibleCircle`, crossing rays | array | 459 ms → 106 ms (4.3x) | 1.09 s → 478 ms (2.3x) |
+| `RadonParallelRectangle` | - | 30 ms | 34.9 ms |
+| `RadonParallelRectangle` | constant | 33.7 ms | 293 ms |
+| `RadonParallelRectangle` | array | 108 ms | 364 ms |
+| `RadonFlexibleRectangle` | - | 30.6 ms | 72.8 ms |
+| `RadonFlexibleRectangle` | constant | 34.9 ms | 355 ms |
+| `RadonFlexibleRectangle` | array | 113 ms | 426 ms |
 
-**(512, 512, 100)**
-
+### CPU
 | Geometry | `μ` | Radon | Backprojection |
-|----------|-----|-------|----------------|
-| `RadonParallelCircle` | - | 263ms → 27.6ms (9.5x) | 635ms → 38.7ms (16x) |
-| `RadonParallelCircle` | constant | 319ms → 30.5ms (10x) | 642ms → 56.6ms (11x) |
-| `RadonParallelCircle` | array | 622ms → 87.8ms (7.1x) | 956ms → 308ms (3.1x) |
-| `RadonFlexibleCircle` | - | 286ms → 29.7ms (9.6x) | 734ms → 74.6ms (9.8x) |
-| `RadonFlexibleCircle` | constant | 348ms → 33ms (11x) | 744ms → 86.1ms (8.6x) |
-| `RadonFlexibleCircle` | array | 599ms → 98ms (6.1x) | 1.05s → 368ms (2.9x) |
-| `RadonFlexibleCircle`, crossing rays | - | 311ms → 31.8ms (9.8x) | 803ms → 405ms (2x) |
-| `RadonFlexibleCircle`, crossing rays | constant | 382ms → 35.4ms (11x) | 815ms → 414ms (2x) |
-| `RadonFlexibleCircle`, crossing rays | array | 459ms → 106ms (4.3x) | 1.09s → 478ms (2.3x) |
-| `RadonParallelRectangle` | - | 30ms | 34.9ms |
-| `RadonParallelRectangle` | constant | 33.7ms | 293ms |
-| `RadonParallelRectangle` | array | 108ms | 364ms |
-| `RadonFlexibleRectangle` | - | 30.6ms | 72.8ms |
-| `RadonFlexibleRectangle` | constant | 34.9ms | 355ms |
-| `RadonFlexibleRectangle` | array | 113ms | 426ms |
+|:---|:---|---:|---:|
+| `RadonParallelCircle` | - | 8.48 s → 204 ms (42x) | 8.83 s → 691 ms (13x) |
+| `RadonParallelCircle` | constant | 12.6 s → 395 ms (32x) | 14.5 s → 984 ms (15x) |
+| `RadonParallelCircle` | array | 13.5 s → 5.78 s (2.3x) | 14.9 s → 6.22 s (2.4x) |
+| `RadonFlexibleCircle` | - | 9.55 s → 198 ms (48x) | 9.97 s → 663 ms (15x) |
+| `RadonFlexibleCircle` | constant | 14.2 s → 431 ms (33x) | 15.8 s → 1.02 s (16x) |
+| `RadonFlexibleCircle` | array | 15.3 s → 6.42 s (2.4x) | 16.8 s → 6.96 s (2.4x) |
+| `RadonFlexibleCircle`, crossing rays | - | 10.6 s → 214 ms (50x) | 11.1 s → 664 ms (17x) |
+| `RadonFlexibleCircle`, crossing rays | constant | 15.8 s → 417 ms (38x) | 17.5 s → 1.03 s (17x) |
+| `RadonFlexibleCircle`, crossing rays | array | 16.9 s → 6.96 s (2.4x) | 20.9 s → 7.67 s (2.7x) |
+| `RadonParallelRectangle` | - | 244 ms | 750 ms |
+| `RadonParallelRectangle` | constant | 460 ms | 1.11 s |
+| `RadonParallelRectangle` | array | 7.13 s | 7.49 s |
+| `RadonFlexibleRectangle` | - | 219 ms | 707 ms |
+| `RadonFlexibleRectangle` | constant | 519 ms | 1.15 s |
+| `RadonFlexibleRectangle` | array | 7.67 s | 8.3 s |
 
-### CPU (24 threads)
-**(1920, 1920)**
-
-| Geometry | `μ` | Radon | Backprojection |
-|----------|-----|-------|----------------|
-| `RadonParallelCircle` | - | 1.25s → 205ms (6.1x) | 1.57s → 286ms (5.5x) |
-| `RadonParallelCircle` | constant | 1.87s → 604ms (3.1x) | 2.37s → 666ms (3.6x) |
-| `RadonParallelCircle` | array | 2.05s → 1.67s (1.2x) | 2.58s → 1.34s (1.9x) |
-| `RadonFlexibleCircle` | - | 1.41s → 235ms (6x) | 1.77s → 310ms (5.7x) |
-| `RadonFlexibleCircle` | constant | 2.09s → 677ms (3.1x) | 2.71s → 748ms (3.6x) |
-| `RadonFlexibleCircle` | array | 2.27s → 1.82s (1.2x) | 2.95s → 1.48s (2x) |
-| `RadonFlexibleCircle`, crossing rays | - | 1.49s → 244ms (6.1x) | 1.94s → 338ms (5.7x) |
-| `RadonFlexibleCircle`, crossing rays | constant | 2.31s → 714ms (3.2x) | 3.06s → 765ms (4x) |
-| `RadonFlexibleCircle`, crossing rays | array | 2.41s → 1.94s (1.2x) | 3.21s → 1.66s (1.9x) |
-| `RadonParallelRectangle` | - | 268ms | 346ms |
-| `RadonParallelRectangle` | constant | 754ms | 806ms |
-| `RadonParallelRectangle` | array | 2.39s | 1.66s |
-| `RadonFlexibleRectangle` | - | 282ms | 352ms |
-| `RadonFlexibleRectangle` | constant | 852ms | 904ms |
-| `RadonFlexibleRectangle` | array | 2.53s | 1.88s |
-
-**(512, 512, 100)**
-
-| Geometry | `μ` | Radon | Backprojection |
-|----------|-----|-------|----------------|
-| `RadonParallelCircle` | - | 8.48s → 204ms (42x) | 8.83s → 691ms (13x) |
-| `RadonParallelCircle` | constant | 12.6s → 395ms (32x) | 14.5s → 984ms (15x) |
-| `RadonParallelCircle` | array | 13.5s → 5.78s (2.3x) | 14.9s → 6.22s (2.4x) |
-| `RadonFlexibleCircle` | - | 9.55s → 198ms (48x) | 9.97s → 663ms (15x) |
-| `RadonFlexibleCircle` | constant | 14.2s → 431ms (33x) | 15.8s → 1.02s (16x) |
-| `RadonFlexibleCircle` | array | 15.3s → 6.42s (2.4x) | 16.8s → 6.96s (2.4x) |
-| `RadonFlexibleCircle`, crossing rays | - | 10.6s → 214ms (50x) | 11.1s → 664ms (17x) |
-| `RadonFlexibleCircle`, crossing rays | constant | 15.8s → 417ms (38x) | 17.5s → 1.03s (17x) |
-| `RadonFlexibleCircle`, crossing rays | array | 16.9s → 6.96s (2.4x) | 20.9s → 7.67s (2.7x) |
-| `RadonParallelRectangle` | - | 244ms | 750ms |
-| `RadonParallelRectangle` | constant | 460ms | 1.11s |
-| `RadonParallelRectangle` | array | 7.13s | 7.49s |
-| `RadonFlexibleRectangle` | - | 219ms | 707ms |
-| `RadonFlexibleRectangle` | constant | 519ms | 1.15s |
-| `RadonFlexibleRectangle` | array | 7.67s | 8.3s |
-
+## Performance tips
 RadonKA.jl selects one of several methods, depending on the backend, the geometry, `μ` and the number of rays.
-Some rules of thumb for the best performance:
-* On a GPU, the backprojection is the fastest if the rays do not cross each other, i.e. `in_height` and `out_height` are sorted in the same 
-  direction. Equally spaced parallel rays are even faster. Such rays do not need atomic operations.
-* A constant `μ` is much cheaper than an array. In case of the rectangular geometries, the backprojection on a GPU always needs atomic operations if there is absorption.
-* Several slices in one 3D array are much faster than a loop over 2D arrays. 
-* `Float32` and `Float64` are supported by the optimized methods. Other number types are possible but slower.
-* On the CPU, start Julia with several threads. The backprojection allocates one buffer per thread (at most 2 GiB in total).
-
-
-## RadonKA.jl
-```julia
- using IndexFunArrays, ImageShow, Plots, ImageIO, PlutoUI, PlutoTest, TestImages
- using RadonKA
- using CUDA, CUDA.CUDAKernels
- using BenchmarkTools
- 
- sample_2D = Float32.(testimage("resolution_test_1920"));
- sample_2D_c = CuArray(sample_2D);
- simshow(sample_2D)
- 
- angles = range(0, 2π, 500);
- angles_c = CuArray(angles);
- 
- # run those cells multiple times
- sinogram = radon(sample_2D, angles);
- @btime sinogram = radon($sample_2D, $angles);
- simshow(sinogram)
- @btime sample_backproject = backproject($sinogram, $angles);
- 
- @btime CUDA.@sync sinogram_c = radon($sample_2D_c, $angles_c);
- sinogram_c = radon(sample_2D_c, angles_c);
- @btime CUDA.@sync sample_backproject_c = backproject($sinogram_c, $angles_c);
- 
- 
- sample_3D = randn(Float32, (512, 512, 100));
- sample_3D_c = CuArray(sample_3D)
- 
- sinogram_3D = radon(sample_3D, angles);
- @btime radon($sample_3D, $angles)
- @btime backproject($sinogram_3D, $angles)
- 
- sinogram_3D_c = radon(sample_3D_c, angles_c)
- @btime CUDA.@sync radon($sample_3D_c, $angles_c)
- @btime CUDA.@sync backproject($sinogram_3D_c, $angles_c)
-```
-![](../assets/radonka_sinogram.png)
-![](../assets/radonka_backproject.png)
-
-
-## torch-radon
-```python
-import torch
-import torch_radon
-
-
-volume = torch_radon.volumes.Volume2D()
-angles = torch.tensor(np.linspace(0, 2*np.pi, 500), dtype=torch.float32, device="cuda")
-sample = torch.rand(1,1920, 1920, device="cuda")
-radon = torch_radon.ParallelBeam(volume=volume, angles=angles, det_spacing=1.0, det_count=1920)
-
-
-%%timeit
-radon.forward(sample)
-torch.cuda.synchronize()
-
-sinogram = radon.forward(sample)
-
-%%timeit
-radon.backward(sinogram)
-torch.cuda.synchronize()
-
-
-
-angles = torch.tensor(np.linspace(0, 2*np.pi, 500), dtype=torch.float32, device="cuda")
-sample = torch.rand(100, 512, 512, device="cuda")
-radon = torch_radon.ParallelBeam(volume=volume, angles=angles, det_spacing=1.0, det_count=512)
-
-
-%%timeit
-radon.forward(sample)
-torch.cuda.synchronize()
-
-sinogram = radon.forward(sample)
-
-%%timeit
-radon.backward(sinogram)
-torch.cuda.synchronize()
-```
-
-
-
-## Matlab (R2023a)
-```matlab
-arr = single(imread("/tmp/sample.jpg")); 
-%arr = rand(1920, 1920, "single");
-theta = linspace(0, 360, 500);
-
-tic;
-R = radon(arr, theta);
-toc;
-R = R / max(R(:));
-imwrite(R, "/tmp/matlab_sinogram.png");
-
-tic; 
-iR = backproject(R, theta, "linear", "none");
-toc;
-iR = iR / max(iR(:));
-imwrite(iR, "/tmp/matlab_backproject.png");
-
-
-
-x = (rand(100, 512, 512, 'single'));
-
-theta = linspace(0, 360, 500);
-y = (zeros(size(x, 1), size(radon(squeeze(x(1, :, :)), theta), 1), size(radon(squeeze(x(1, :, :)), theta), 2), 'single'));
-ix = zeros(100, 514, 514, "single");
-
-tic;
-for i = 1:size(x, 1)
-    y(i, :, :) = radon(squeeze(x(i, :, :)), theta);
-end
-toc;
-
-
-tic;
-for i = 1:size(y, 1)
-    ix(i, :, :) = backproject(squeeze(y(i, :, :)), theta);
-end
-toc;
-```
-
-![](../assets/matlab_sinogram.png)
-![](../assets/matlab_backproject.png)
-
-## Astra
-Some of the benchmarks did not run properly or were providing non-sense.
-Astra's docs are unfortunately slightly confusing...
-```python
-import numpy as np
-import matplotlib.pyplot as plt
-import imageio.v3 as iio
-import astra
-
-im = np.array(iio.imread('/tmp/sample.png'), dtype=np.float32)
-
-plt.imshow(im)
-
-
-vol_geom = astra.create_vol_geom(1920, 1920)
-angles =  np.linspace(0,2 * np.pi,500)
-
-proj_geom = astra.create_proj_geom('parallel', 1.0, 1920, angles)
-proj_id = astra.create_projector('line', proj_geom,vol_geom)
-
-
-%%time
-sinogram_id, sinogram = astra.create_sino(im, proj_id)
-np.copy(sinogram);
-
-plt.imshow(sinogram)
-
-proj_geom = astra.create_proj_geom('parallel', 1.0, 1920, angles)
-proj_id = astra.create_projector('cuda', proj_geom,vol_geom)
-
-%%time
-sinogram_id, sinogram = astra.create_sino(im, proj_id)
-np.copy(sinogram);
-
-rec_id = astra.data2d.create("-vol", vol_geom)
-cfg = astra.astra_dict('BP')
-cfg["ReconstructionDataId"] = rec_id
-cfg["ProjectionDataId"] = sinogram_id
-cfg["ProjectorId"] = proj_id
-# Create the algorithm object from the configuration structure
-alg_id = astra.algorithm.create(cfg)
-# Run back-projection and get the reconstruction
-
-%%time
-astra.algorithm.run(alg_id)
-f_rec = astra.data2d.get(rec_id)
-#np.copy(f_rec)
-
-
-im_3D = np.random.rand(100, 512, 512)
-
-vol_geom = astra.create_vol_geom(512, 512, 100)
-
-proj_geom = astra.create_proj_geom('parallel3d', 1.0, 1.0, 512, 512, angles)
-#proj_id = astra.create_projector('line', proj_geom,vol_geom)
-
-%%time
-proj_id, proj_data = astra.create_sino3d_gpu(im_3D, proj_geom, vol_geom)
-np.copy(proj_data)
-
-
-rec_id = astra.data3d.create('-vol', vol_geom)
-
-# Set up the parameters for a reconstruction algorithm using the CUDA
-cfg = astra.astra_dict('BP3D_CUDA')
-cfg['ReconstructionDataId'] = rec_id
-cfg['ProjectionDataId'] = proj_id
-
-
-# Create the algorithm object from the configuration structure
-alg_id = astra.algorithm.create(cfg)
-
-%time
-astra.algorithm.run(alg_id, 1)
-rec = astra.data3d.get(rec_id)
-np.copy(rec)
-```
-
-![](../assets/astra_sinogram.png)
-![](../assets/astra_backproject.png)
-
+* Use `Float32`, and start Julia with several threads if you use the CPU.
+* One 3D array is much faster than a loop over 2D arrays.
+* The backprojection on a GPU is the fastest for equally spaced parallel rays, followed by all other rays which do not cross each other,
+  i.e. `in_height` and `out_height` are sorted in the same direction.
+* A constant `μ` is much faster than an array.

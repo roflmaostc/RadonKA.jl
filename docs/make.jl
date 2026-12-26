@@ -11,9 +11,9 @@ makedocs(modules = [RadonKA],
          pages = Any[
             "RadonKA.jl" => "index.md",
             "Mathematical Background" =>  "mathematical.md",
-            "Simple Tutorial" =>  "tutorial.md",
-            "Specifying different geometries and absorption" =>  "geometries.md",
-            "Benchmark with Matlab and Astra" =>  "benchmark.md",
+            "Tutorial" =>  "tutorial.md",
+            "Geometries, Weights and Absorption" =>  "geometries.md",
+            "Benchmark" =>  "benchmark.md",
             "Function Docstrings" =>  "functions.md"
          ],
          warnonly=true,
