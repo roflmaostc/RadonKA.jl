@@ -1,45 +1,111 @@
 # Benchmark and Comparison with Matlab, Astra, torch-radon
-Tested on a AMD Ryzen 9 5900X 12-Core Processor with 24 Threads and a NVIDIA GeForce RTX 3060 with Julia 1.10.0 on Ubuntu 22.04.
+Tested on a AMD Ryzen 9 5900X 12-Core Processor with 24 Threads and a NVIDIA GeForce RTX 3060 on Ubuntu 22.04.
+The times of RadonKA.jl were measured with Julia 1.13.5 and CUDA.jl 6.4, the ones of the other packages are older (early 2024).
 
 # Results
 
 |                               |RadonKA.jl CPU | RadonKA.jl CUDA    | Matlab CPU | Astra CPU | Astra CUDA |torch-radon CUDA|
 |-------------------------------|---------------|-------------------|------------|-----------|-----------|----------------|
-|2D sample - Radon              |1.1s           |0.07s              |0.39s       |7.0s       |0.025s     |0.011s           | 
-|2D sample - Backprojection     |1.4s           |0.50s              |0.37s       |6.4s       |N/A        |0.008s           | 
-|3D sample - Radon              |7.4s           |0.28s              |9.01s       |N/A        |1.12s      |0.062s          |
-|3D sample - Backprojection     |7.9s           |0.53s              |3.24s       |N/A        |N/A        |0.063s          |
+|2D sample - Radon              |0.21s          |0.009s             |0.39s       |7.0s       |0.025s     |0.011s           | 
+|2D sample - Backprojection     |0.29s          |0.008s             |0.37s       |6.4s       |N/A        |0.008s           | 
+|3D sample - Radon              |0.20s          |0.028s             |9.01s       |N/A        |1.12s      |0.062s          |
+|3D sample - Backprojection     |0.69s          |0.039s             |3.24s       |N/A        |N/A        |0.063s          |
 
-## Specialized implementation `fast=true`
-`radon` and `backproject` offer the keyword `fast=true` which evaluates the same operator with a specialized implementation.
-Those benchmarks were done with Julia 1.13.5 and CUDA.jl 6.4 on the same hardware, 500 angles and `Float32`.
-The columns show the time of the default and the specialized implementation.
+## Geometries and absorption
+Comparison of version 0.6.3 (left) with the current implementation (right), 500 angles and `Float32`.
+Both evaluate the same operator. The rectangular geometries did not exist before.
+Reproduce it with `benchmark/benchmark.jl`.
 
-| CUDA (RTX 3060)                 | Radon                    | Backprojection            |
-|---------------------------------|--------------------------|---------------------------|
-|(1920, 1920), parallel           |77ms → 9.5ms (8.1x)       |556ms → 8.3ms (67x)        |
-|(1920, 1920), parallel, `μ` const|79ms → 11ms (7.1x)        |553ms → 19ms (28x)         |
-|(1920, 1920), parallel, `μ` array|544ms → 65ms (8.4x)       |996ms → 162ms (6.2x)       |
-|(1920, 1920), flexible           |51ms → 10ms (5.0x)        |499ms → 54ms (9.3x)        |
-|(1920, 1920), flexible, `μ` const|55ms → 12ms (4.5x)        |497ms → 80ms (6.2x)        |
-|(512, 512, 100), parallel           |255ms → 28ms (9.2x)    |634ms → 39ms (16x)         |
-|(512, 512, 100), parallel, `μ` const|307ms → 32ms (9.6x)    |641ms → 57ms (11x)         |
-|(512, 512, 100), parallel, `μ` array|618ms → 84ms (7.4x)    |959ms → 537ms (1.8x)       |
-|(512, 512, 100), flexible           |276ms → 30ms (9.3x)    |729ms → 75ms (9.8x)        |
-|(512, 512, 100), flexible, `μ` const|333ms → 34ms (9.7x)    |741ms → 85ms (8.7x)        |
+### CUDA (RTX 3060)
+**(1920, 1920)**
 
-| CPU (24 threads)                | Radon                    | Backprojection            |
-|---------------------------------|--------------------------|---------------------------|
-|(1920, 1920), parallel           |1.16s → 0.20s (5.7x)      |1.47s → 0.23s (6.4x)       |
-|(1920, 1920), parallel, `μ` const|1.80s → 1.05s (1.7x)      |2.34s → 1.74s (1.3x)       |
-|(1920, 1920), flexible           |1.32s → 0.24s (5.5x)      |1.72s → 0.58s (3.0x)       |
-|(512, 512, 100), parallel           |7.85s → 0.40s (20x)    |8.26s → 0.96s (8.6x)       |
-|(512, 512, 100), parallel, `μ` const|11.9s → 2.14s (5.5x)   |13.8s → 4.04s (3.4x)       |
-|(512, 512, 100), flexible           |8.80s → 0.45s (19x)    |9.33s → 1.35s (6.9x)       |
+| Geometry | `μ` | Radon | Backprojection |
+|----------|-----|-------|----------------|
+| `RadonParallelCircle` | - | 76.5ms → 9.04ms (8.5x) | 558ms → 8.25ms (68x) |
+| `RadonParallelCircle` | constant | 79.4ms → 10.3ms (7.7x) | 553ms → 19ms (29x) |
+| `RadonParallelCircle` | array | 544ms → 26.5ms (21x) | 998ms → 51.3ms (19x) |
+| `RadonFlexibleCircle` | - | 51.1ms → 9.94ms (5.1x) | 499ms → 48.1ms (10x) |
+| `RadonFlexibleCircle` | constant | 56.5ms → 11.3ms (5x) | 498ms → 50.5ms (9.9x) |
+| `RadonFlexibleCircle` | array | 499ms → 28.5ms (18x) | 942ms → 58.8ms (16x) |
+| `RadonFlexibleCircle`, crossing rays | - | 49.4ms → 9.79ms (5x) | 329ms → 61.5ms (5.3x) |
+| `RadonFlexibleCircle`, crossing rays | constant | 58.1ms → 12.5ms (4.7x) | 330ms → 63.3ms (5.2x) |
+| `RadonFlexibleCircle`, crossing rays | array | 317ms → 29.1ms (11x) | 694ms → 73.9ms (9.4x) |
+| `RadonParallelRectangle` | - | 12.2ms | 9.61ms |
+| `RadonParallelRectangle` | constant | 14.4ms | 54ms |
+| `RadonParallelRectangle` | array | 31.8ms | 62.4ms |
+| `RadonFlexibleRectangle` | - | 8.95ms | 54.9ms |
+| `RadonFlexibleRectangle` | constant | 12.9ms | 56.9ms |
+| `RadonFlexibleRectangle` | array | 30.6ms | 67.5ms |
 
-The backprojection is the fastest for equally spaced rays of `RadonParallelCircle` without an absorption array.
-Rays of `RadonFlexibleCircle` and not equidistant rays are also processed without atomic operations if they do not cross each other, i.e. `in_height` and `out_height` are sorted in the same direction.
-Crossing rays, absorption arrays and small problems use atomic operations. The same holds for single slices on the CPU because it is faster there.
+**(512, 512, 100)**
+
+| Geometry | `μ` | Radon | Backprojection |
+|----------|-----|-------|----------------|
+| `RadonParallelCircle` | - | 263ms → 27.6ms (9.5x) | 635ms → 38.7ms (16x) |
+| `RadonParallelCircle` | constant | 319ms → 30.5ms (10x) | 642ms → 56.6ms (11x) |
+| `RadonParallelCircle` | array | 622ms → 87.8ms (7.1x) | 956ms → 308ms (3.1x) |
+| `RadonFlexibleCircle` | - | 286ms → 29.7ms (9.6x) | 734ms → 74.6ms (9.8x) |
+| `RadonFlexibleCircle` | constant | 348ms → 33ms (11x) | 744ms → 86.1ms (8.6x) |
+| `RadonFlexibleCircle` | array | 599ms → 98ms (6.1x) | 1.05s → 368ms (2.9x) |
+| `RadonFlexibleCircle`, crossing rays | - | 311ms → 31.8ms (9.8x) | 803ms → 405ms (2x) |
+| `RadonFlexibleCircle`, crossing rays | constant | 382ms → 35.4ms (11x) | 815ms → 414ms (2x) |
+| `RadonFlexibleCircle`, crossing rays | array | 459ms → 106ms (4.3x) | 1.09s → 478ms (2.3x) |
+| `RadonParallelRectangle` | - | 30ms | 34.9ms |
+| `RadonParallelRectangle` | constant | 33.7ms | 293ms |
+| `RadonParallelRectangle` | array | 108ms | 364ms |
+| `RadonFlexibleRectangle` | - | 30.6ms | 72.8ms |
+| `RadonFlexibleRectangle` | constant | 34.9ms | 355ms |
+| `RadonFlexibleRectangle` | array | 113ms | 426ms |
+
+### CPU (24 threads)
+**(1920, 1920)**
+
+| Geometry | `μ` | Radon | Backprojection |
+|----------|-----|-------|----------------|
+| `RadonParallelCircle` | - | 1.25s → 205ms (6.1x) | 1.57s → 286ms (5.5x) |
+| `RadonParallelCircle` | constant | 1.87s → 604ms (3.1x) | 2.37s → 666ms (3.6x) |
+| `RadonParallelCircle` | array | 2.05s → 1.67s (1.2x) | 2.58s → 1.34s (1.9x) |
+| `RadonFlexibleCircle` | - | 1.41s → 235ms (6x) | 1.77s → 310ms (5.7x) |
+| `RadonFlexibleCircle` | constant | 2.09s → 677ms (3.1x) | 2.71s → 748ms (3.6x) |
+| `RadonFlexibleCircle` | array | 2.27s → 1.82s (1.2x) | 2.95s → 1.48s (2x) |
+| `RadonFlexibleCircle`, crossing rays | - | 1.49s → 244ms (6.1x) | 1.94s → 338ms (5.7x) |
+| `RadonFlexibleCircle`, crossing rays | constant | 2.31s → 714ms (3.2x) | 3.06s → 765ms (4x) |
+| `RadonFlexibleCircle`, crossing rays | array | 2.41s → 1.94s (1.2x) | 3.21s → 1.66s (1.9x) |
+| `RadonParallelRectangle` | - | 268ms | 346ms |
+| `RadonParallelRectangle` | constant | 754ms | 806ms |
+| `RadonParallelRectangle` | array | 2.39s | 1.66s |
+| `RadonFlexibleRectangle` | - | 282ms | 352ms |
+| `RadonFlexibleRectangle` | constant | 852ms | 904ms |
+| `RadonFlexibleRectangle` | array | 2.53s | 1.88s |
+
+**(512, 512, 100)**
+
+| Geometry | `μ` | Radon | Backprojection |
+|----------|-----|-------|----------------|
+| `RadonParallelCircle` | - | 8.48s → 204ms (42x) | 8.83s → 691ms (13x) |
+| `RadonParallelCircle` | constant | 12.6s → 395ms (32x) | 14.5s → 984ms (15x) |
+| `RadonParallelCircle` | array | 13.5s → 5.78s (2.3x) | 14.9s → 6.22s (2.4x) |
+| `RadonFlexibleCircle` | - | 9.55s → 198ms (48x) | 9.97s → 663ms (15x) |
+| `RadonFlexibleCircle` | constant | 14.2s → 431ms (33x) | 15.8s → 1.02s (16x) |
+| `RadonFlexibleCircle` | array | 15.3s → 6.42s (2.4x) | 16.8s → 6.96s (2.4x) |
+| `RadonFlexibleCircle`, crossing rays | - | 10.6s → 214ms (50x) | 11.1s → 664ms (17x) |
+| `RadonFlexibleCircle`, crossing rays | constant | 15.8s → 417ms (38x) | 17.5s → 1.03s (17x) |
+| `RadonFlexibleCircle`, crossing rays | array | 16.9s → 6.96s (2.4x) | 20.9s → 7.67s (2.7x) |
+| `RadonParallelRectangle` | - | 244ms | 750ms |
+| `RadonParallelRectangle` | constant | 460ms | 1.11s |
+| `RadonParallelRectangle` | array | 7.13s | 7.49s |
+| `RadonFlexibleRectangle` | - | 219ms | 707ms |
+| `RadonFlexibleRectangle` | constant | 519ms | 1.15s |
+| `RadonFlexibleRectangle` | array | 7.67s | 8.3s |
+
+RadonKA.jl selects one of several methods, depending on the backend, the geometry, `μ` and the number of rays.
+Some rules of thumb for the best performance:
+* On a GPU, the backprojection is the fastest if the rays do not cross each other, i.e. `in_height` and `out_height` are sorted in the same 
+  direction. Equally spaced parallel rays are even faster. Such rays do not need atomic operations.
+* A constant `μ` is much cheaper than an array. In case of the rectangular geometries, the backprojection on a GPU always needs atomic operations if there is absorption.
+* Several slices in one 3D array are much faster than a loop over 2D arrays. 
+* `Float32` and `Float64` are supported by the optimized methods. Other number types are possible but slower.
+* On the CPU, start Julia with several threads. The backprojection allocates one buffer per thread (at most 2 GiB in total).
 
 
 ## RadonKA.jl

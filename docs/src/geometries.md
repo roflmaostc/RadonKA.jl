@@ -1,5 +1,12 @@
 # Specify Different Geometries and Absorption
-RadonKA.jl offers two different geometries right now.
+RadonKA.jl offers four different geometries right now:
+
+|               | circle within a quadratic image  | full rectangular image           |
+|---------------|----------------------------------|----------------------------------|
+| parallel rays | [`RadonParallelCircle`](@ref)    | [`RadonParallelRectangle`](@ref) |
+| arbitrary rays| [`RadonFlexibleCircle`](@ref)    | [`RadonFlexibleRectangle`](@ref) |
+
+All of them work with 2D and 3D arrays, `radon`, `backproject`, `backproject_filtered`, weights, absorption, automatic differentiation and on GPUs.
 See also this [pluto notebook](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples/documentation_different_geometries.jl)
 
 The simple and default interface is `RadonParallelCircle`. This traces the rays parallel through the volume.
@@ -69,6 +76,45 @@ simshow(projected_extreme, γ=0.01)
 ```
 ![](../assets/parallel_geometry_extreme.png)
 
+## `RadonParallelRectangle`
+See also the [`RadonParallelRectangle`](@ref) docstring.
+The rays pass the full image, so nothing is cut off by a circle and the image can have any size.
+Per default, there are enough rays to cover the full diagonal of the image.
+
+```julia
+img = rand(Float32, 200, 300)
+angles = range(0f0, 1f0π, 401)[1:end-1]
+
+geometry = RadonParallelRectangle(size(img))
+
+# size (363, 400)
+sinogram = radon(img, angles; geometry)
+# size (200, 300)
+img_backprojected = backproject(sinogram, angles; geometry)
+```
+
+The positions of the rays, their weights and the center of rotation can be specified.
+There are no limits for the positions, rays which do not hit the image are 0.
+
+```julia
+# 801 rays with a distance of 0.5 pixels, the rotation axis is not in the center of the image
+geometry = RadonParallelRectangle((200, 300), -200:0.5:200, center=(90.5, 151))
+```
+
+A quadratic image does not need the tuple, `RadonParallelRectangle(200)` is the same as `RadonParallelRectangle((200, 200))`.
+
+## `RadonFlexibleRectangle`
+See also the [`RadonFlexibleRectangle`](@ref) docstring.
+Each ray is specified by two points. They are located on two parallel lines on opposite sides of the center of rotation.
+The keyword `distance` is the distance of the lines to the center of rotation.
+
+### Fan Beam Tomography
+A point source with a distance of 500 pixels to the center of rotation, and a flat detector with 601 pixels at a distance of 300 pixels:
+```julia
+geometry = RadonFlexibleRectangle((200, 300), zeros(601), -300:300, distance=(500, 300))
+sinogram = radon(img, angles; geometry)
+```
+
 # Using Different weighting
 For example, if in your application some rays are stronger than others you can include weight factor array into the API.
 
@@ -83,6 +129,8 @@ simshow(projection_weight)
 ### Absorption
 
 The ray gets some attenuation with `exp(-μ*x)` where `x` is the distance traveled to the entry point of the circle. `μ` is in units of pixel.
+For the rectangular geometries, `x` is the distance to the edge of the image. Therefore, the attenuation of the same point depends on the 
+shape of the image. If the absorbing medium does not fill the full image, use an array for `μ` as described below.
 
 ```julia
 projected_exp = backproject(sinogram, angles; geometry=geometry_extreme, μ=0.04);

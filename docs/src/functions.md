@@ -14,4 +14,6 @@ backproject_filtered
 RadonGeometry
 RadonParallelCircle
 RadonFlexibleCircle
+RadonParallelRectangle
+RadonFlexibleRectangle
 ```

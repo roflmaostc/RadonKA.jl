@@ -2,8 +2,8 @@ export backproject
 
 # handle 2D
 function backproject(sinogram::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
-        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing, fast=false) where {T, T2}
-    view(backproject(reshape(sinogram, (size(sinogram)..., 1)), angles; geometry, μ, fast), :, :, 1)
+        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing) where {T, T2}
+    view(backproject(reshape(sinogram, (size(sinogram)..., 1)), angles; geometry, μ), :, :, 1)
 end
 
 
@@ -13,10 +13,8 @@ end
 Conceptually the adjoint operation of [`radon`](@ref). Intuitively, the `backproject` smears rays back into the space.
 See also [`radon`](@ref).
 
-With `fast=true` a specialized and faster implementation is used, see [`radon`](@ref). The speed-up is the highest for
-equally spaced rays of [`RadonParallelCircle`](@ref) if `μ` is not an array. All other rays are fast too, as long as they do
-not cross each other (`in_height` and `out_height` are sorted in the same direction) and `μ` is not an array.
-In the remaining cases atomic operations are required and the extra memory is equivalent to up to 64 slices (128 if `μ` is an array).
+The method which is used internally depends on the arguments. It is the fastest for equally spaced rays, followed by all 
+other rays which do not cross each other. If `μ` is an array it is slower.
 
 For filtered backprojection see [`backproject_filtered`](@ref).
 
@@ -40,170 +38,97 @@ julia> arr = ones((2,1));
 
 julia> backproject(arr, [0], geometry=RadonFlexibleCircle(10, [-3, 3], [0,0]))
 10×10 view(::Array{Float64, 3}, :, :, 1) with eltype Float64:
- 0.0  0.0  0.0       0.0       0.0        0.0      0.0        0.0       0.0       0.0
- 0.0  0.0  0.0       0.0       0.0        0.0      0.0        0.0       0.0       0.0
- 0.0  0.0  0.0       0.0       0.335172   1.49876  0.335172   0.0       0.0       0.0
- 0.0  0.0  0.0       0.0       1.08455    0.0      1.08455    0.0       0.0       0.0
- 0.0  0.0  0.0       0.0       1.08455    0.0      1.08455    0.0       0.0       0.0
- 0.0  0.0  0.0       1.00552   0.0790376  0.0      0.0790376  1.00552   0.0       0.0
- 0.0  0.0  0.0       1.08455   0.0        0.0      0.0        1.08455   0.0       0.0
- 0.0  0.0  0.591307  0.493247  0.0        0.0      0.0        0.493247  0.591307  0.0
- 0.0  0.0  0.700352  0.0       0.0        0.0      0.0        0.0       0.700352  0.0
- 0.0  0.0  0.0       0.0       0.0        0.0      0.0        0.0       0.0       0.0
+ 0.0  0.0  0.0       0.0       …  0.0        0.0       0.0       0.0
+ 0.0  0.0  0.0       0.0          0.0        0.0       0.0       0.0
+ 0.0  0.0  0.0       0.0          0.335172   0.0       0.0       0.0
+ 0.0  0.0  0.0       0.0          1.08455    0.0       0.0       0.0
+ 0.0  0.0  0.0       0.0          1.08455    0.0       0.0       0.0
+ 0.0  0.0  0.0       1.00552   …  0.0790376  1.00552   0.0       0.0
+ 0.0  0.0  0.0       1.08455      0.0        1.08455   0.0       0.0
+ 0.0  0.0  0.591307  0.493247     0.0        0.493247  0.591307  0.0
+ 0.0  0.0  0.700352  0.0          0.0        0.0       0.700352  0.0
+ 0.0  0.0  0.0       0.0          0.0        0.0       0.0       0.0
 ```
 """
 function backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector;
-        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing, fast=false) where {T}
-    if fast
-        return _backproject_fast(sinogram, angles_T, geometry, μ)
-    end
-    return _backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector, geometry, μ)
+        geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing) where {T}
+    return _backproject(sinogram, angles_T, geometry, μ)
 end
 
-
+# Optimized methods for the number types which are supported by GPUs
 function _backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector, 
-                      geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ) where T
+                      geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
     @assert size(sinogram, 2) == length(angles_T) "size of angles does not match sinogram size"
-    @assert size(sinogram, 1) == size(geometry.in_height, 1)
-    if geometry isa RadonFlexibleCircle
-        @assert size(sinogram, 1) == size(geometry.out_height, 1)
-    end
+    @assert size(sinogram, 1) == length(geometry.in_height)
+    geometry isa RadonFlexible && @assert size(sinogram, 1) == length(geometry.out_height)
+    @assert size(sinogram, 1) == length(geometry.weights)
+    sz = (_image_size(geometry)..., size(sinogram, 3))
+    _check_μ_size(μ, sz...)
+    μ = _convert_μ(μ, sz, T)
+    angles, weights = _to_device(sinogram, angles_T), _to_device(sinogram, geometry.weights)
+    isempty(sinogram) && return fill!(similar(sinogram, sz), 0)
 
-    _check_μ_size(μ, geometry.N, size(sinogram, 3))
-
-    backend = KernelAbstractions.get_backend(sinogram)
- 
-    # angles_T might be a normal vector instead of Cuvector. fix it. 
-    angles = similar(sinogram, (size(angles_T, 1),))
-    angles .= typeof(angles)(angles_T) 
-    
-    weights = similar(sinogram, (size(geometry.in_height, 1),))
-    weights .= typeof(weights)(geometry.weights) 
-
-    in_height = similar(sinogram, (size(geometry.in_height, 1),))
-    in_height .= typeof(in_height)(geometry.in_height) 
-
-    if geometry isa RadonFlexibleCircle
-        out_height = similar(sinogram, (size(geometry.out_height, 1),))
-        out_height .= typeof(out_height)(geometry.out_height) 
-    else
-        out_height = in_height
-    end
-
-    # geometry can be very densely sampled, hence the sinogram depends on geometry size
-    N = geometry.N
-    # we only propagate inside this in circle
-    # convert radius to correct float type, very important for performance!
-    radius = T((N - 1) ÷ 2)
-    # the midpoint of the array
-    # convert to good type
-    mid = T(N ÷ 2 + 1 +  1 // 2)
-    N_angles = length(angles)
-
-    img = similar(sinogram, (N, N,  size(sinogram, 3)))
-    fill!(img, 0)
-
-    # create an absorption function, maps just to 1 in case isnothing(μ)
-    absorb_f = make_absorption_f(μ, T)
-
-    μ_array = _get_μ_array(μ)
-
-    # of the kernel goes
-    kernel! = backproject_kernel2!(backend)
-    kernel!(img, sinogram, weights, in_height, out_height, angles, 
-            mid, radius, absorb_f, μ_array,
-            ndrange=(size(sinogram, 1), N_angles, size(img, 3)))
-    KernelAbstractions.synchronize(backend)    
-    return img 
+    method, args = _backproject_method(KernelAbstractions.get_backend(sinogram), size(sinogram), sz, geometry, μ, T)
+    return method(sinogram, angles, weights, geometry, μ, args...)::_result_type(sinogram)
 end
 
+# Select the fastest method. All of them return the same result up to rounding errors.
+# The numbers are measured with a Ryzen 5900X and a RTX 3060.
+function _backproject_method(backend, (n, n_angles, _), (N₁, N₂, Nz), geometry, μ, ::Type{T}) where T
+    N = max(N₁, N₂)
+    # The absorption is not implemented for the pixel driven methods if the entrance of a ray depends on the angle
+    pixel_driven = isnothing(μ) || (μ isa Number && geometry isa RadonCircle)
+    # Launching several kernels takes longer than following the rays of a tiny image
+    N < 100 && return _backproject_direct, ()
+    # The pixel driven methods always visit all pixels
+    enough_rays = n ≥ (N ≤ 256 ? N ÷ 8 : N ÷ 40)
+    if pixel_driven && enough_rays && !(Nz == 1 && N < 256)
+        spacing = _equal_spacing(geometry, T)
+        isnothing(spacing) || return _backproject_pixels, spacing
+        # A single slice is faster with atomic operations
+        order = Nz == 1 ? nothing : _ray_order(geometry)
+        isnothing(order) || return _backproject_pixels_flexible, (order,)
+    end
+    if n * n_angles ≥ (N ≤ 256 ? 64 : Nz == 1 ? 8 : 32) * N
+        return _backproject_lockstep, ()
+    end
+    return _backproject_direct, ()
+end
 
+function _backproject_method(backend::KernelAbstractions.CPU, (n, n_angles, _), (N₁, N₂, Nz), geometry, μ, ::Type{T}) where T
+    N = max(N₁, N₂)
+    # Each thread has its own copy of the image. Only worth it if there are enough rays, and if the memory is sufficient
+    n_threads = Threads.nthreads()
+    n_chunks = _n_chunks(T, n_angles, N₁, N₂, Nz)
+    enough_memory = 2 * n_chunks ≥ min(n_threads, n_angles)
+    # The sum of all copies takes a significant time unless there are many rays
+    enough_memory && n * n_angles ≥ 12 * n_chunks * N && return _backproject_private, ()
+    if isnothing(μ) && 2 * n ≥ N
+        spacing = _equal_spacing(geometry, T)
+        isnothing(spacing) || return _backproject_pixels, spacing
+    end
+    enough_memory && 2 * n * n_angles ≥ 3 * n_chunks * N && return _backproject_private, ()
+    return _backproject_direct, ()
+end
+
+# other number types
+_backproject(sinogram::AbstractArray{T, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) where T = 
+    _backproject_reference(sinogram, angles, geometry, μ)
 
 # the backprojection is linear with real coefficients
-function _backproject(sinogram::AbstractArray{<:Complex, 3}, angles_T::AbstractVector, 
-                      geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
-    return complex.(_backproject(real.(sinogram), angles_T, geometry, μ), 
-                    _backproject(imag.(sinogram), angles_T, geometry, μ))
-end
+_backproject(sinogram::AbstractArray{<:Complex, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) =
+    complex.(_backproject(real.(sinogram), angles, geometry, μ), _backproject(imag.(sinogram), angles, geometry, μ))
 
 # coordinates, angles and results are not integers
-function _backproject(sinogram::AbstractArray{<:Integer, 3}, angles_T::AbstractVector, 
-                      geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
-    return _backproject(float.(sinogram), angles_T, geometry, μ)
-end
+_backproject(sinogram::AbstractArray{<:Integer, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) =
+    _backproject(float.(sinogram), angles, geometry, μ)
 
-
-@kernel function backproject_kernel2!(img::AbstractArray{T}, @Const(sinogram),
-        @Const(weights), @Const(in_height), @Const(out_height), @Const(angles), 
-        mid, radius, absorb_f, μ_array) where {T}
-    i, iangle, i_z = @index(Global, NTuple)
-    
-    @inbounds sinα, cosα = sincos(angles[iangle])
-
-    @inbounds ybegin = T(in_height[i])
-    @inbounds yend = T(out_height[i])
-    
-     # weights
-    @inbounds weight = weights[i]
-
-    # map the detector positions on a circle
-    # also rotate according to the angle
-    x_dist_rot, y_dist_rot, x_dist_end_rot, y_dist_end_rot = 
-        next_ray_on_circle(ybegin, yend, mid, radius, sinα, cosα)
-    
-
-    # new will be always the current coordinates
-    # end the final destination
-    # and old is the previous one
-    xnew = x_dist_rot
-    ynew = y_dist_rot
-    xend = x_dist_end_rot
-    yend = y_dist_end_rot
-    xold, yold = xnew, ynew
-
-
-
-    tmp = zero(T)
-    ray_intensity = one(T)
-    # we store the initial direction of the ray, required to detect if we passed the end point
-    xdir, ydir = xend - xnew, yend - ynew
-    # we have to stop tracing once we passed the end point
-    while !passed_end(xnew, ynew, xend, yend, xdir, ydir)
-        # find next intersection point with integer grid
-        xnew, ynew, _, _ = next_cell_intersection(xnew, ynew, xend, yend)
-
-        # if we leave the circle, this is the end
-        inside_circ(xnew, ynew, mid, radius + T(0.5)) || break
-        
-        # switch of i and j intentional to keep it consistent with existing code
-        icell, jcell = find_cell(xnew, ynew, xold, yold)
-
-
-        # there is two different cases.
-        # - one μ_array which is nothing in case the absorption is constant, then we use
-        #   the simple absorption function absorb_f
-        # - one μ_array which is not nothing, then we use the absorption array
-        #   and calculate the absorption with the ray_intensity iteratively
-        #   based on the previous value of the ray_intensity. Slightly more inaccurate
-        #   but the only option if μ is not constant in space
-        @inbounds value_in = sinogram[i, iangle, i_z]
-        value, ray_intensity = calc_deposit_value(value_in,  weight, sinogram, i, 
-                                                  iangle, i_z, icell, jcell, xnew, ynew,
-                                                  x_dist_rot, y_dist_rot, absorb_f,
-                                                  xold, yold, ray_intensity, μ_array)
-        # add value to ray, potentially attenuate by attenuated exp factor
-        @inbounds Atomix.@atomic img[icell, jcell, i_z] += value 
-        xold, yold = xnew, ynew
-    end 
-end
-
-
- # define adjoint rules
+# define adjoint rules
 function ChainRulesCore.rrule(::typeof(_backproject), array::AbstractArray, angles,
                               geometry, μ) 
     res = _backproject(array, angles, geometry, μ)
-    function pb_backproject(ȳ)
-        ad = _radon(unthunk(ȳ), angles, geometry, μ)
+    function pb_backproject(ȳ)
+        ad = _radon(unthunk(ȳ), angles, geometry, μ)
         return NoTangent(), ad, NoTangent(), NoTangent(), NoTangent()
     end
     return res, pb_backproject 

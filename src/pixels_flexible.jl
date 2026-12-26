@@ -6,17 +6,18 @@
 # within the circle. Therefore, the rays which intersect a pixel are contiguous.
 # A lookup table in the rotated coordinate system stores the candidates for each position.
 
-# number of slices which are processed at once. 32 is too large for the tuple methods of Julia
-_flexible_slices(Nz) = Nz == 1 ? Val(1) : Nz ≤ 4 ? Val(4) : Nz ≤ 8 ? Val(8) : Val(16)
 # cells of the lookup table per pixel
 const FLEXIBLE_CELLS = 1
 
 # pixel center to the corner
 _half_diagonal(::Type{T}) where T = T(0.7072)
 
-struct FlexibleParameters{T, M}
-    center::T
-    radius::T
+struct FlexibleParameters{T, R, M}
+    center::NTuple{2, T}
+    # radius of the circle, `nothing` if the full image is considered
+    radius::R
+    # The rays are defined and don't cross within this distance
+    distance::T
     tol::T
     # number of rays
     n::Int32
@@ -26,24 +27,27 @@ struct FlexibleParameters{T, M}
     μ::M
 end
 
+@inline _ray_limits(region::CircleRegion{T}, hin, hout) where T =
+    sqrt(max(zero(T), region.radius^2 - hin^2)) + T(0.5), -sqrt(max(zero(T), region.radius^2 - hout^2))
+@inline _ray_limits(region::RectangleRegion, hin, hout) = region.distance, -region.distance
+
 # Returns A, B, and the positions `u` of the entrance and the goal
-@inline function _flexible_ray(in_height, out_height, i, radius::T, n, reversed) where T
+@inline function _flexible_ray(in_height::AbstractArray{T}, out_height, i, region, n, reversed) where T
     # padding, this ray never hits a pixel
     i > n && return T(Inf), zero(T), zero(T), zero(T)
     j = reversed ? n + 1 - i : i
     @inbounds hin, hout = in_height[j], out_height[j]
-    ustart = sqrt(max(zero(T), radius^2 - hin^2)) + T(0.5)
-    ugoal = -sqrt(max(zero(T), radius^2 - hout^2))
+    ustart, ugoal = _ray_limits(region, hin, hout)
     B = (hin - hout) / (ustart - ugoal)
     return hin - B * ustart, B, ustart, ugoal
 end
 
 # `lines` stores A and B of the ray and of the next one, `limits` the entrance, goal and length per u
 @kernel function flexible_rays_kernel!(lines, limits, @Const(in_height::AbstractArray{T}), @Const(out_height), 
-                                       radius, n, reversed) where T
+                                       region, n, reversed) where T
     i = @index(Global)
-    A, B, ustart, ugoal = _flexible_ray(in_height, out_height, i, radius, n, reversed)
-    A₂, B₂, _, _ = _flexible_ray(in_height, out_height, i + 1, radius, n, reversed)
+    A, B, ustart, ugoal = _flexible_ray(in_height, out_height, i, region, n, reversed)
+    A₂, B₂, _, _ = _flexible_ray(in_height, out_height, i + 1, region, n, reversed)
     @inbounds lines[i] = _pack((A, B, A₂, B₂))
     @inbounds limits[i] = _pack((ustart, ugoal, sqrt(one(T) + B^2), zero(T)))
 end
@@ -93,15 +97,15 @@ const FLEXIBLE_MAX_RAYS = 8000
     half_cell = _half_diagonal(T) / FLEXIBLE_CELLS
     margin = _half_diagonal(T) + half_cell + T(0.01)
     shrink = one(T)
-    if distance > par.radius - half_cell - T(0.01)
+    if distance > par.distance - half_cell - T(0.01)
         # Only relevant for the border. The order of the rays is only guaranteed within the circle, hence
         # use the closest point there. A ray extends at most by sqrt(2) out of the circle.
-        shrink = min(one(T), par.radius / max(distance, T(0.5)))
+        shrink = min(one(T), par.distance / max(distance, T(0.5)))
         margin += T(1.5) + distance * (one(T) - shrink)
     end
     entry = zero(UInt32)
     # everything else does not touch the circle
-    if distance ≤ par.radius + 3
+    if distance ≤ par.distance + 3
         first_ray, last_ray = _candidate_rays(lines, par.n, u * shrink, v * shrink, margin)
         pairs = (last_ray - first_ray + Int32(2)) ÷ Int32(2)
         entry = (first_ray % UInt32) << 12 | (pairs % UInt32)
@@ -154,9 +158,13 @@ end
 end
 
 # where the ray leaves and enters the pixel, relative to the pixel center
-@inline function _flexible_exit_entrance(e::T, p⁻¹::T, q⁻¹::T, s::T, c::T) where T
+@inline function _flexible_exit_entrance(e::T, p⁻¹::T, q⁻¹::T, s::T, c::T, tol::T) where T
     wp, wq = e * s * p⁻¹, -e * c * q⁻¹
     hp, hq = abs(p⁻¹) / 2, abs(q⁻¹) / 2
+    # no limit by the edges which are parallel to the ray, see `_flexible_length`
+    limit = inv(tol)
+    wp, hp = ifelse(hp ≥ limit, zero(T), wp), ifelse(hp ≥ limit, T(Inf), hp)
+    wq, hq = ifelse(hq ≥ limit, zero(T), wq), ifelse(hq ≥ limit, T(Inf), hq)
     return max(wp - hp, wq - hq), min(wp + hp, wq + hq)
 end
 
@@ -166,7 +174,7 @@ end
     w, p⁻¹, q⁻¹ = _flexible_length(e, p, q, par.tol)
     if !isnothing(par.μ) && w > 0
         @inbounds ustart, _, ℓ, _ = _unpack(limits[i])
-        wexit, _ = _flexible_exit_entrance(e, p⁻¹, q⁻¹, s, c)
+        wexit, _ = _flexible_exit_entrance(e, p⁻¹, q⁻¹, s, c, par.tol)
         w *= exp(-par.μ * ℓ * (ustart - u - wexit))
     end
     return w
@@ -180,7 +188,7 @@ end
         w₂ = _flexible_weight(par, limits, i + Int32(1), A₂, B₂, s, c, u, v)
         if K == 1
             if w₁ + w₂ > 0
-                a, b = _load_two(S, row + i, Val(K))
+                a, b = _load_two(S, row, i, Val(K))
                 acc = _add_two(acc, w₁, a, w₂, b)
             end
         else
@@ -211,8 +219,8 @@ end
                                         @Const(limits), par, angle₀::Int32, angle₁::Int32, z₀, 
                                         ::Val{K}, ::Val{KY}) where {T, K, KY}
     ix, iy = @index(Global, NTuple)
-    x = T(ix) - par.center
-    y = T((iy - 1) * KY + 1) - par.center
+    x = T(ix) - par.center[1]
+    y = T((iy - 1) * KY + 1) - par.center[2]
 
     acc = ntuple(_ -> _zeros(Val(K), T), Val(KY))
     # the center of the image is at y = 0
@@ -252,7 +260,7 @@ end
     e = muladd(B, u, A) - v
     p, q = muladd(-s, B, c), muladd(c, B, s)
     w, p⁻¹, q⁻¹ = _flexible_length(e, p, q, par.tol)
-    wexit, wentrance = _flexible_exit_entrance(e, p⁻¹, q⁻¹, s, c)
+    wexit, wentrance = _flexible_exit_entrance(e, p⁻¹, q⁻¹, s, c, par.tol)
     # The point where the ray leaves the pixel has to be within the circle. One coordinate is exactly on the grid
     xexit, yexit = muladd(wexit, p, -e * s), muladd(wexit, q, e * c)
     xface, yface = -copysign(T(0.5), p), -copysign(T(0.5), q)
@@ -268,8 +276,8 @@ end
 @kernel function flexible_border_kernel!(img::AbstractArray{T}, @Const(S), @Const(pixels), @Const(table), @Const(lookup), @Const(lines), 
                                          @Const(limits), par, n_angles::Int32, z₀, ::Val{K}) where {T, K}
     @inbounds ix, iy = pixels[@index(Global)]
-    x = T(ix) - par.center
-    y = T(iy) - par.center
+    x = T(ix) - par.center[1]
+    y = T(iy) - par.center[2]
     acc = _zeros(Val(K), T)
     stride = size(S, 1) % Int32
     row = Int32(0)
@@ -293,65 +301,57 @@ end
     end
 end
 
-# Whether the rays do not cross each other within the circle. 
+# Whether the rays do not cross each other within the considered region. 
 # Returns `nothing` or whether the order of the rays needs to be reversed.
 function _ray_order(geometry)
-    hin = Array(geometry.in_height)
-    hout = geometry isa RadonFlexibleCircle ? Array(geometry.out_height) : hin
+    hin, hout = Array.(_sorted_heights(geometry))
     length(hin) ≤ FLEXIBLE_MAX_RAYS || return nothing
     issorted(hin) && issorted(hout) && return false
     issorted(hin, rev=true) && issorted(hout, rev=true) && return true
     return nothing
 end
 
-# Whether the pixel driven version is faster than following the rays with atomic operations.
-# `n` is the number of rays. The numbers were measured with a Ryzen 5900X and a RTX 3060.
-function _prefer_pixels(backend, n, N, Nz)
-    if backend isa KernelAbstractions.CPU
-        return Nz > 1 && Nz * n ≥ 3 * N
-    end
-    return n * N * Nz ≥ (Nz == 1 ? 200_000 : 30_000)
-end
-
-function _backproject_pixels_flexible(sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, reversed) where T
-    N, Nz = geometry.N, size(sinogram, 3)
+function _backproject_pixels_flexible(sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, 
+                                      reversed=_ray_order(geometry)) where T
+    (N₁, N₂), Nz = _image_size(geometry), size(sinogram, 3)
     n, n_angles = size(sinogram, 1), size(sinogram, 2)
     backend = KernelAbstractions.get_backend(sinogram)
-    img = similar(sinogram, (N, N, Nz))
-    n_angles == 0 && return fill!(img, 0)
+    img = similar(sinogram, (N₁, N₂, Nz))
 
-    radius = T((N - 1) ÷ 2)
+    region = _region(geometry, T)
+    radius, distance = region isa CircleRegion ? (region.radius, region.radius) : (nothing, region.distance)
     # pixels of a block can be up to 3 pixels outside of the circle, see `flexible_lookup_kernel!`
-    m = 2 * FLEXIBLE_CELLS * ((N - 1) ÷ 2 + 5) + 1
-    par = FlexibleParameters(T(N ÷ 2 + 1), radius, _tie_tolerance(N, T), Int32(n), Int32(m), isnothing(μ) ? nothing : T(μ))
+    m = 2 * FLEXIBLE_CELLS * (ceil(Int, distance) + 5) + 1
+    par = FlexibleParameters(_center(geometry, T), radius, distance, _tie_tolerance(geometry, T), Int32(n), Int32(m), 
+                             isnothing(μ) ? nothing : T(μ))
 
-    in_height, out_height = _fast_heights(sinogram, geometry)
+    in_height, out_height = _ray_heights(sinogram, geometry)
     # one more to be able to always process two rays
     lines = similar(sinogram, Packed{4, T}, (n + 1,))
     limits = similar(lines)
-    flexible_rays_kernel!(backend)(lines, limits, in_height, out_height, radius, n, reversed, ndrange=n + 1)
+    flexible_rays_kernel!(backend)(lines, limits, in_height, out_height, region, n, reversed, ndrange=n + 1)
     lookup = similar(sinogram, UInt32, (m, m))
     flexible_lookup_kernel!(backend)(lookup, lines, par, ndrange=(m, m))
     table = similar(sinogram, Packed{2, T}, (n_angles,))
     flexible_angles_kernel!(backend)(table, angles, ndrange=n_angles)
-    border = _border_pixels(par, N)
-    pixels = copyto!(similar(sinogram, eltype(border), size(border)), border)
+    pixels = _border_pixels(sinogram, par, geometry)
 
-    K = _flexible_slices(Nz)
+    K = _batch_slices(Nz)
     KY = Nz == 1 ? Val(4) : Val(1)
     S = similar(sinogram, _packed_type(K, T), (n + 1, n_angles))
 
     pack! = flexible_pack_sinogram!(backend)
-    kernel! = flexible_pixel_kernel!(backend, _fast_workgroupsize(backend))
+    kernel! = flexible_pixel_kernel!(backend, _workgroupsize(backend))
     border_kernel! = flexible_border_kernel!(backend, 64)
     for z₀ in 0:_value(K):Nz-1
         pack!(S, sinogram, weights, limits, z₀, n, reversed, K, ndrange=size(S))
-        for angle₀ in 1:FAST_NANGLES:n_angles
-            angle₁ = min(n_angles, angle₀ + FAST_NANGLES - 1)
+        for angle₀ in 1:ANGLES_PIXELS:n_angles
+            angle₁ = min(n_angles, angle₀ + ANGLES_PIXELS - 1)
             kernel!(img, S, table, lookup, lines, limits, par, Int32(angle₀), Int32(angle₁), z₀, K, KY,
-                    ndrange=(N, cld(N, _value(KY))))
+                    ndrange=(N₁, cld(N₂, _value(KY))))
         end
-        border_kernel!(img, S, pixels, table, lookup, lines, limits, par, Int32(n_angles), z₀, K, ndrange=length(pixels))
+        isnothing(pixels) || border_kernel!(img, S, pixels, table, lookup, lines, limits, par, Int32(n_angles), z₀, K, 
+                                            ndrange=length(pixels))
     end
     KernelAbstractions.synchronize(backend)
     return img

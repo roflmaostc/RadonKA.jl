@@ -12,8 +12,10 @@ include("utils.jl")
 include("radon.jl")
 include("backproject.jl")
 include("backproject_filtered.jl")
-include("fast.jl")
-include("fast_flexible.jl")
+include("reference.jl")
+include("rays.jl")
+include("pixels.jl")
+include("pixels_flexible.jl")
 
 
 # PrecompileTools
@@ -34,8 +36,9 @@ include("fast_flexible.jl")
         r = radon(img, angles, μ=0.1) 
         backproject(r, angles, μ=0.1) 
 
-        r = radon(Float32.(img), Float32.(angles), fast=true) 
-        backproject(r, Float32.(angles), fast=true) 
+        geometry = RadonParallelRectangle((2, 2))
+        r = radon(Float32.(img), Float32.(angles); geometry) 
+        backproject(r, Float32.(angles); geometry) 
     end
 end
 

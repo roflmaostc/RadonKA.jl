@@ -1,5 +1,5 @@
 # RadonKA.jl
-A simple yet sufficiently fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
+A simple and fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
 It offers multithreading and CUDA support and outperforms any existing Julia Radon transforms (at least the ones we are aware of). 
 On CUDA it is faster much than Matlab and it offers the same or faster speed than ASTRA.
 
@@ -16,10 +16,11 @@ On CUDA it is faster much than Matlab and it offers the same or faster speed tha
 * [x] parallel `radon` and `backproject` (`?RadonParallelCircle`)
 * [x] attenuated `radon` and `backproject` (see the parameter `μ`) and see this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference)
 * [x] arbitrary 2D geometries where starting and endpoint of each ray can be specified (fan beam could be a special case of this) (`?RadonFlexibleCircle`)
+* [x] full quadratic and rectangular images, not only the part within a circle (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
 * [x] different strength weighting of rays 
 * [x] based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
 * [x] registered adjoint rules for both `radon` and `backproject` with ChainRulesCore.jl, hence automatic differentiation (AD) compatible.
-* [x] high performance however not ultra high performance. On par with ASTRA, on CUDA faster than Matlab.
+* [x] high performance on CPUs and GPUs, see the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark).
 * [x] simple and extensible API
 
 # Installation

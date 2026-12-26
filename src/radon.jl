@@ -1,36 +1,9 @@
 export radon
 
-
-_get_μ_array(μ::Nothing) = nothing 
-_get_μ_array(μ::Number) = nothing
-_get_μ_array(μ::AbstractArray) = μ
-
-# the kernels access μ with @inbounds, so a wrong size reads out of bounds memory
-_check_μ_size(μ, N, Nz) = nothing
-function _check_μ_size(μ::AbstractArray, N, Nz)
-    if (size(μ, 1), size(μ, 2), size(μ, 3)) != (N, N, Nz) || length(μ) != N * N * Nz
-        throw(DimensionMismatch("size of μ is $(size(μ)) but has to match the size of the image $((N, N, Nz))"))
-    end
-    return nothing
-end
-
-
-
-
-function make_absorption_f(μ, ::Type{T}) where T
-    @inline (i, j, iz, x, y, x_start, y_start) -> one(T)
-end
-
-function make_absorption_f(μ::Number, ::Type{T}) where T
-    @inline (i, j, iz, x, y, x_start, y_start) -> exp(-T(μ) * sqrt((x - x_start)^2 + (y - y_start)^2))
-end
-
-
-
 # handle 2D
 function radon(img::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
-        geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2), μ=nothing, fast=false) where {T, T2}
-    view(radon(reshape(img, (size(img)..., 1)), angles; geometry, μ, fast), :, :, 1)
+        geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2), μ=nothing) where {T, T2}
+    view(radon(reshape(img, (size(img)..., 1)), angles; geometry, μ), :, :, 1)
 end
 
 
@@ -41,9 +14,10 @@ Calculates the parallel Radon transform of the AbstractArray `I`.
 Intuitively, the `radon` sums array entries  of `I` along ray paths.
 
 The first two dimensions are y and x. The third dimension is z, the rotational axis.
-`size(I, 1)` and `size(I, 2)` have to be equal.
 The Radon transform is rotated around the pixel `size(I, 1) ÷ 2 + 1`, so there
 is always an integer center pixel!
+Per default, `size(I, 1)` and `size(I, 2)` have to be equal and only the part within a circle is considered. 
+See [`RadonParallelRectangle`](@ref) for the full image and for other shapes.
 Works either with a `AbstractArray{T, 3}` or `AbstractArray{T, 2}`.
 
 `θs` is a vector or range storing the angles in radians.
@@ -54,7 +28,7 @@ Both `radon` and [`backproject`](@ref) are differentiable with respect to `I`.
 # Keywords
 ## `μ=nothing` - Attenuated Radon Transform
 If `μ != nothing`, then the rays are attenuated with `exp(-μ * dist)` where `dist` 
-is the distance to the circular boundary of the field of view.
+is the distance to the circular boundary of the field of view, or to the edge of the image in case of the rectangular geometries.
 `μ` is in units of pixel length. So `μ=1` corresponds to an attenuation of `exp(-1)` if propagated through one pixel.
 If `isnothing(μ)`, then the rays are not attenuated.
 
@@ -63,15 +37,9 @@ In practice there is a slight difference because we calculate the attenuation di
 
 ## `geometry = RadonParallelCircle(-(size(img,1)-1)÷2:(size(img,1)-1)÷2)`
 This corresponds to a parallel Radon transform. 
-See `?RadonGeometries` for a full list of geometries. There is also the very flexible `RadonFlexibleCircle`.
+See [`RadonGeometry`](@ref) for a full list of geometries. There is also the very flexible [`RadonFlexibleCircle`](@ref).
 
-## `fast=false` - Specialized implementation
-If `true`, use a specialized implementation which evaluates the same operator but is considerably faster, especially on GPUs.
-It supports all options of this function. The results are identical up to rounding errors, which are smaller on average
-for `Float32`.
-Rays exactly on the boundary between two pixels are assigned to the pixel with the higher index.
-It requires extra memory, equivalent to about 8 slices of `I` (16 if `μ` is an array).
-
+A ray exactly on the boundary between two pixels is assigned to the pixel with the higher index.
 
 See also [`backproject`](@ref).
 
@@ -137,180 +105,62 @@ julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2, [2,1,0,1,2]))
 """
 function radon(img::AbstractArray{T, 3}, angles_T::AbstractVector;
         geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2),
-        μ=nothing, fast=false) where  {T}
-    if fast
-        return _radon_fast(img, angles_T, geometry, μ)
-    end
-    return _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector, geometry, μ)
+        μ=nothing) where  {T}
+    return _radon(img, angles_T, geometry, μ)
 end
 
-"""
+# Optimized methods for the number types which are supported by GPUs
+function _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector, geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
+    _check_image_size(img, geometry)
+    @assert length(geometry.in_height) == length(geometry.weights) "Each ray requires a weight"
+    geometry isa RadonFlexible && @assert length(geometry.in_height) == length(geometry.out_height)
+    _check_μ_size(μ, size(img)...)
+    angles, weights = _to_device(img, angles_T), _to_device(img, geometry.weights)
 
-internal method which handles the different dispatches.
-"""
-function _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector,
-        geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ) where  {T}
-
-    @assert size(img, 1) == size(img, 2) "Arrays has to be quadratically shaped"
-    @assert size(img, 1) == geometry.N
-    _check_μ_size(μ, size(img, 1), size(img, 3))
-    if geometry isa RadonFlexibleCircle
-        @assert size(geometry.in_height, 1) == size(geometry.out_height, 1)
-    end
+    n_rays = length(angles) * length(weights)
     backend = KernelAbstractions.get_backend(img)
- 
-    # angles_T might be a normal vector instead of Cuvector. fix it. 
-    angles = similar(img, (size(angles_T, 1),))
-    angles .= typeof(angles)(angles_T) 
-    
-    # in_height could be a range or a CPU vector, so convert it to an array
-    in_height = similar(img, (size(geometry.in_height, 1),))
-    in_height .= typeof(in_height)(geometry.in_height) 
-    
-
-    # wieghts could be a range or a CPU vector, so convert it to an array
-    weights = similar(img, (size(geometry.in_height, 1),))
-    weights .= typeof(weights)(geometry.weights) 
-
-    if geometry isa RadonFlexibleCircle
-        out_height = similar(img, (size(geometry.out_height, 1),))
-        out_height .= typeof(out_height)(geometry.out_height) 
-    else
-        out_height = in_height
-    end
-
-    # geometry can be very densely sampled, hence the sinogram depends on geometry size
-    N_sinogram = length(geometry.in_height)
-    # we only propagate inside this in circle
-    # convert radius to correct float type, very important for performance!
-    radius = T((size(img, 1) - 1) ÷ 2)
-    # the midpoint of the array
-    # convert to correct type
-    mid = T(size(img, 1) ÷ 2 + 1 +  1 // 2)
-    N_angles = length(angles)
-
-    # final sinogram
-    sinogram = similar(img, (N_sinogram, N_angles, size(img, 3)))
-    fill!(sinogram, 0)
-
-    # create an absorption function, maps just to 1 in case isnothing(μ)
-    absorb_f = make_absorption_f(μ, T)
-    
-    μ_array = _get_μ_array(μ)
-
-    # of the kernel goes
-    kernel! = radon_kernel!(backend)
-    kernel!(sinogram::AbstractArray{T}, img, weights, in_height, 
-            out_height, angles, mid, radius, absorb_f, μ_array,
-            ndrange=size(sinogram))
-    KernelAbstractions.synchronize(backend)    
-    return sinogram
+    method = _prefer_packed(backend, n_rays, size(img, 1), size(img, 2), μ) ? _radon_packed : _radon_direct
+    # The compiler can't infer the type because the number of slices, which are processed at once, depends on the size 
+    return method(img, angles, weights, geometry, _convert_μ(μ, size(img), T))::_result_type(img)
 end
+
+# Copies of the image are only worth it if there are enough rays. The numbers are measured
+function _prefer_packed(backend, n_rays, N₁, N₂, μ)
+    N = max(N₁, N₂)
+    backend isa KernelAbstractions.CPU && return n_rays ≥ 10 * N
+    # The cache of a GPU is sufficient for small images. An array μ needs to be copied too
+    return n_rays ≥ (N ≤ 256 ? 64 : μ isa AbstractArray ? 24 : 8) * N
+end
+
+_result_type(prototype) = Base.promote_op(similar, typeof(prototype), Dims{3})
+
+function _check_image_size(img, geometry::RadonCircle)
+    @assert size(img, 1) == size(img, 2) "Arrays has to be quadratically shaped. See `RadonParallelRectangle` for other shapes"
+    @assert size(img, 1) == geometry.N
+end
+function _check_image_size(img, geometry::RadonRectangle)
+    (size(img, 1), size(img, 2)) == geometry.size || 
+        throw(DimensionMismatch("size of the image is $((size(img, 1), size(img, 2))) but the geometry has the size $(geometry.size)"))
+end
+
+# other number types
+_radon(img::AbstractArray{T, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) where T = 
+    _radon_reference(img, angles, geometry, μ)
 
 # the Radon transform is linear with real coefficients
-function _radon(img::AbstractArray{<:Complex, 3}, angles_T::AbstractVector,
-        geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
-    return complex.(_radon(real.(img), angles_T, geometry, μ), 
-                    _radon(imag.(img), angles_T, geometry, μ))
-end
+_radon(img::AbstractArray{<:Complex, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) =
+    complex.(_radon(real.(img), angles, geometry, μ), _radon(imag.(img), angles, geometry, μ))
 
 # coordinates, angles and results are not integers
-function _radon(img::AbstractArray{<:Integer, 3}, angles_T::AbstractVector,
-        geometry::Union{RadonParallelCircle, RadonFlexibleCircle}, μ)
-    return _radon(float.(img), angles_T, geometry, μ)
-end
+_radon(img::AbstractArray{<:Integer, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) =
+    _radon(float.(img), angles, geometry, μ)
 
-@inline inside_circ(ii, jj, mid, radius) = (ii - mid)^2 + (jj - mid)^2 ≤ radius ^2 
-
-@kernel function radon_kernel!(sinogram::AbstractArray{T}, @Const(img), 
-                                @Const(weights), @Const(in_height), 
-                                @Const(out_height), @Const(angles), mid,
-                                radius, absorb_f, μ_array) where {T}
-    i, iangle, i_z = @index(Global, NTuple)
-    
-    @inbounds sinα, cosα = sincos(angles[iangle])
-    @inbounds ybegin = T(in_height[i])
-    @inbounds yend = T(out_height[i])
-
-
-    # weights
-    @inbounds weight = weights[i]
-    # map the detector positions on a circle
-    # also rotate according to the angle
-    x_dist_rot, y_dist_rot, x_dist_end_rot, y_dist_end_rot = 
-        next_ray_on_circle(ybegin, yend, mid, radius, sinα, cosα)
-
-    # new will be always the current coordinates
-    # end the final destination
-    # and old is the previous one
-    xnew = x_dist_rot
-    ynew = y_dist_rot
-    xend = x_dist_end_rot
-    yend = y_dist_end_rot
-    xold, yold = xnew, ynew
-
-
-    tmp = zero(T)
-    ray_intensity = one(T)
-    # we store the initial direction of the ray, required to detect if we passed the end point
-    xdir, ydir = xend - xnew, yend - ynew
-    # we have to stop tracing once we passed the end point
-    while !passed_end(xnew, ynew, xend, yend, xdir, ydir)
-        # find next intersection point with integer grid
-        xnew, ynew, _, _ = next_cell_intersection(xnew, ynew, xend, yend)
-
-        # if we leave the circle, this is the end
-        inside_circ(xnew, ynew, mid, radius + T(0.5)) || break
-        
-        # switch of i and j intentional to keep it consistent with existing code
-        icell, jcell = find_cell(xnew, ynew, xold, yold)
-
-        @inbounds value_in = img[icell, jcell, i_z]
-        value, ray_intensity = calc_deposit_value(value_in,  weight, sinogram, i, 
-                                                  iangle, i_z, icell, jcell, xnew, ynew,
-                                                  x_dist_rot, y_dist_rot, absorb_f,
-                                                  xold, yold, ray_intensity, μ_array)
-        # add value to ray, potentially attenuate by attenuated exp factor
-        @inbounds tmp += value 
-        xold, yold = xnew, ynew
-    end 
-    @inbounds sinogram[i, iangle, i_z] = tmp
-end
-
-# we have two different cases
-# - one μ_array which is nothing in case the absorption is constant, then we use
-#   the simple absorption function absorb_f
-# - one μ_array which is not nothing, then we use the absorption array
-#
-# the function returns the value and the new ray_intensity
-# so we can reuse the whole code but whether if μ is an array or not, we do 
-# two different things
-@inline function calc_deposit_value(value_in, weight, sinogram, i, iangle, i_z, icell, jcell, xnew, ynew, x_dist_rot, y_dist_rot, absorb_f, xold, yold, ray_intensity, μ_array::Nothing)
-    # calculate intersection distance
-    distance = sqrt((xnew - xold)^2 + (ynew - yold) ^2)
-    value = weight * distance * value_in * absorb_f(icell, jcell, i_z, xnew, ynew, x_dist_rot, y_dist_rot)
-    return value, ray_intensity
-end
-
-@inline function calc_deposit_value(value_in, weight, sinogram, i, iangle, i_z, icell, jcell, xnew, ynew, x_dist_rot, y_dist_rot, absorb_f, xold, yold, ray_intensity, μ_array)
-    distance = sqrt((xnew - xold)^2 + (ynew - yold) ^2)
-    
-
-    @inbounds f = exp(-distance * μ_array[icell, jcell, i_z])
-    ray_intensity *= f 
-    value = value_in * weight * distance * ray_intensity 
-    return value, ray_intensity
-end
-
-
-
-
- # define adjoint rules
+# define adjoint rules
 function ChainRulesCore.rrule(::typeof(_radon), array::AbstractArray, angles,
                               geometry, μ) 
     res = _radon(array, angles, geometry, μ)
-    function pb_radon(ȳ)
-        ad = _backproject(unthunk(ȳ), angles, geometry, μ)
+    function pb_radon(ȳ)
+        ad = _backproject(unthunk(ȳ), angles, geometry, μ)
         return NoTangent(), ad, NoTangent(), NoTangent(), NoTangent()
     end
     return res, pb_radon 

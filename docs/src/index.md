@@ -1,5 +1,5 @@
 # RadonKA.jl
-A simple yet sufficiently fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
+A simple and fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
 
 ```@raw html
 <a  href="assets/logo.png"><img src="assets/logo.png"  width="200"></a>
@@ -14,11 +14,12 @@ A simple yet sufficiently fast Radon and adjoint Radon (backproject) transform i
 * [x] parallel `radon` and `backproject` (`?RadonParallelCircle`)
 * [x] attenuated `radon` and `backproject` (see the parameter `μ`)
 * [x] arbitrary 2D geometries where starting and endpoint of each ray can be specified (fan beam could be a special case if this) (`?RadonFlexibleCircle`)
-* [x] It is restricted to the incircle of radius `N ÷ 2 - 1` if the array has size `(N, N, N_z)`
+* [x] `RadonParallelCircle` and `RadonFlexibleCircle` are restricted to the incircle of radius `N ÷ 2 - 1` if the array has size `(N, N, N_z)`
+* [x] full quadratic and rectangular images of size `(N₁, N₂, N_z)` (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
 * [x] based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl)
 * [x] tested on `CPU()` and `CUDABackend`
 * [x] registered adjoint rules for both `radon` and `backproject`
-* [x] high performance however not ultra high performance
+* [x] high performance on CPUs and GPUs, see the [benchmark](benchmark.md)
 * [x] simple API
 
 # Installation
