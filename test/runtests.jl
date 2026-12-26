@@ -71,6 +71,23 @@ using Zygote
         @test exp.(-(1:1:8).* 0.1) ≈ arr[begin+1:end-1, 6][:]
     end
 
+    @testset "Rays almost parallel to an axis are not truncated" begin
+        for T in [Float32, Float64], N in [17, 33, 257]
+            r = (N - 1) ÷ 2
+            # Skip rays which leave the circle (almost) exactly at the corner of a pixel, they are sensitive to rounding errors
+            heights = filter(h -> abs(rem(sqrt((r + 0.5)^2 - h^2) - 0.5, 1, RoundNearest)) > 0.01, (-r+1:r-1) .+ 0.3)
+            geometry = RadonParallelCircle(N, heights)
+            # N is odd, so the array is symmetric 
+            reference = radon(ones(T, N, N), T[0]; geometry)
+            y = ones(T, length(heights), 1)
+            reference_sum = sum(backproject(y, T[0]; geometry))
+            for angle in [0, π / 2, π, 3π / 2, 2π], δ in [0, 1e-7, -1e-7, 1e-6, -1e-6]
+                @test radon(ones(T, N, N), T[angle + δ]; geometry) ≈ reference rtol=1e-3
+                @test sum(backproject(y, T[angle + δ]; geometry)) ≈ reference_sum rtol=1e-4
+            end
+        end
+    end
+
     @testset "Compare with array absorption" begin
 	    sinogram = zeros(Float64, (9, 10))
 	    sinogram[5, :] .= 1

@@ -56,6 +56,21 @@ end
 end
 
 
+"""
+    passed_end(x, y, xend, yend, xdir, ydir)
+
+Check whether the point `(x, y)` on a ray with direction `(xdir, ydir)` reached or passed
+the end point `(xend, yend)`.
+
+The projection onto the ray direction is robust. Comparing the signs of `xend - x` and `yend - y`
+individually is not: if a ray is almost parallel to an axis, rounding errors
+of the minor coordinate flip the sign before the end is reached.
+"""
+@inline function passed_end(x, y, xend, yend, xdir, ydir)
+    return (xend - x) * xdir + (yend - y) * ydir ≤ 0
+end
+
+
 @inline function next_ray_on_circle(y_dist::T, y_dist_end, mid, radius, sinα, cosα) where T 
     x_dist = sqrt(radius^2 - y_dist^2) + T(0.5)
     x_dist_end = -sqrt(radius^2 - y_dist_end^2)
