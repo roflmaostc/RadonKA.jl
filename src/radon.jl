@@ -220,17 +220,15 @@ end
 
     tmp = zero(T)
     ray_intensity = one(T)
-    # we store old_direction
-    # if the sign of old_direction changes, we have to stop tracing
-    # because then we hit the end point 
-    _, _, sxold, syold = next_cell_intersection(xnew, ynew, xend, yend)
-    while true
+    # we store the initial direction of the ray, required to detect if we passed the end point
+    xdir, ydir = xend - xnew, yend - ynew
+    # we have to stop tracing once we passed the end point
+    while !passed_end(xnew, ynew, xend, yend, xdir, ydir)
         # find next intersection point with integer grid
-        xnew, ynew, sx, sy = next_cell_intersection(xnew, ynew, xend, yend)
+        xnew, ynew, _, _ = next_cell_intersection(xnew, ynew, xend, yend)
 
-        # if we leave the circle or the direction of marching changes, this is the end
-        inside_circ(xnew, ynew, mid, radius + T(0.5)) && 
-         (sx == sxold && sy == syold) || break
+        # if we leave the circle, this is the end
+        inside_circ(xnew, ynew, mid, radius + T(0.5)) || break
         
         # switch of i and j intentional to keep it consistent with existing code
         icell, jcell = find_cell(xnew, ynew, xold, yold)
