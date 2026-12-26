@@ -1,4 +1,4 @@
-export backproject
+export backproject, backproject!
 
 # handle 2D
 function backproject(sinogram::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
@@ -55,21 +55,66 @@ function backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector;
     return _backproject(sinogram, angles_T, geometry, μ)
 end
 
+"""
+    backproject!(I, sinogram, θs; <kwargs>)
+
+Same as [`backproject`](@ref) but the result is stored in `I`, which is overwritten and returned.
+The default `geometry` is the one of `radon(I, θs)`, so it also works for odd sized images. `I` must not share memory with `sinogram`.
+
+# Examples
+```jldoctest
+julia> angles = range(0, 2π, 5);
+
+julia> x = ones(5, 5);
+
+julia> sinogram = radon(x, angles);
+
+julia> size(backproject!(x, sinogram, angles))
+(5, 5)
+```
+"""
+function backproject!(img::AbstractArray{<:Any, 3}, sinogram::AbstractArray{<:Any, 3}, angles::AbstractVector;
+        geometry=_default_geometry(img), μ=nothing)
+    _check_output_size(img, (_image_size(geometry)..., size(sinogram, 3)))
+    _backproject!(img, sinogram, angles, geometry, μ)
+    return img
+end
+
+function backproject!(img::AbstractMatrix, sinogram::AbstractMatrix, angles::AbstractVector; geometry=_default_geometry(img), μ=nothing)
+    backproject!(reshape(img, (size(img)..., 1)), reshape(sinogram, (size(sinogram)..., 1)), angles; geometry, μ)
+    return img
+end
+
+function _backproject(sinogram::AbstractArray{T, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
+    img = similar(sinogram, (_image_size(geometry)..., size(sinogram, 3)))
+    _backproject!(img, sinogram, angles, geometry, μ)
+    return img
+end
+
 # Optimized methods for the number types which are supported by GPUs
-function _backproject(sinogram::AbstractArray{T, 3}, angles_T::AbstractVector, 
-                      geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
+function _backproject!(img::AbstractArray{T, 3}, sinogram::AbstractArray{T, 3}, angles_T::AbstractVector, 
+                       geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
     @assert size(sinogram, 2) == length(angles_T) "size of angles does not match sinogram size"
     @assert size(sinogram, 1) == length(geometry.in_height)
     geometry isa RadonFlexible && @assert size(sinogram, 1) == length(geometry.out_height)
     @assert size(sinogram, 1) == length(geometry.weights)
-    sz = (_image_size(geometry)..., size(sinogram, 3))
-    _check_μ_size(μ, sz...)
-    μ = _convert_μ(μ, sz, T)
+    _check_μ_size(μ, size(img)...)
+    μ = _convert_μ(μ, size(img), T)
     angles, weights = _to_device(sinogram, angles_T), _to_device(sinogram, geometry.weights)
-    isempty(sinogram) && return fill!(similar(sinogram, sz), 0)
+    if isempty(sinogram)
+        fill!(img, 0)
+        return nothing
+    end
 
-    method, args = _backproject_method(KernelAbstractions.get_backend(sinogram), size(sinogram), sz, geometry, μ, T)
-    return method(sinogram, angles, weights, geometry, μ, args...)::_result_type(sinogram)
+    method!, args = _backproject_method(KernelAbstractions.get_backend(sinogram), size(sinogram), size(img), geometry, μ, T)
+    method!(img, sinogram, angles, weights, geometry, μ, args...)
+    return nothing
+end
+
+# other number types
+function _backproject!(img::AbstractArray{<:Any, 3}, sinogram::AbstractArray{<:Any, 3}, angles::AbstractVector, geometry::RadonGeometry, μ)
+    img .= _backproject(sinogram, angles, geometry, μ)
+    return nothing
 end
 
 # Select the fastest method. All of them return the same result up to rounding errors.
@@ -79,20 +124,20 @@ function _backproject_method(backend, (n, n_angles, _), (N₁, N₂, Nz), geomet
     # The absorption is not implemented for the pixel driven methods if the entrance of a ray depends on the angle
     pixel_driven = isnothing(μ) || (μ isa Number && geometry isa RadonCircle)
     # Launching several kernels takes longer than following the rays of a tiny image
-    N < 100 && return _backproject_direct, ()
+    N < 100 && return _backproject_direct!, ()
     # The pixel driven methods always visit all pixels
     enough_rays = n ≥ (N ≤ 256 ? N ÷ 8 : N ÷ 40)
     if pixel_driven && enough_rays && !(Nz == 1 && N < 256)
         spacing = _equal_spacing(geometry, T)
-        isnothing(spacing) || return _backproject_pixels, spacing
+        isnothing(spacing) || return _backproject_pixels!, spacing
         # A single slice is faster with atomic operations
         order = Nz == 1 ? nothing : _ray_order(geometry)
-        isnothing(order) || return _backproject_pixels_flexible, (order,)
+        isnothing(order) || return _backproject_pixels_flexible!, (order,)
     end
     if n * n_angles ≥ (N ≤ 256 ? 64 : Nz == 1 ? 8 : 32) * N
-        return _backproject_lockstep, ()
+        return _backproject_lockstep!, ()
     end
-    return _backproject_direct, ()
+    return _backproject_direct!, ()
 end
 
 function _backproject_method(backend::KernelAbstractions.CPU, (n, n_angles, _), (N₁, N₂, Nz), geometry, μ, ::Type{T}) where T
@@ -102,13 +147,13 @@ function _backproject_method(backend::KernelAbstractions.CPU, (n, n_angles, _), 
     n_chunks = _n_chunks(T, n_angles, N₁, N₂, Nz)
     enough_memory = 2 * n_chunks ≥ min(n_threads, n_angles)
     # The sum of all copies takes a significant time unless there are many rays
-    enough_memory && n * n_angles ≥ 12 * n_chunks * N && return _backproject_private, ()
+    enough_memory && n * n_angles ≥ 12 * n_chunks * N && return _backproject_private!, ()
     if isnothing(μ) && 2 * n ≥ N
         spacing = _equal_spacing(geometry, T)
-        isnothing(spacing) || return _backproject_pixels, spacing
+        isnothing(spacing) || return _backproject_pixels!, spacing
     end
-    enough_memory && 2 * n * n_angles ≥ 3 * n_chunks * N && return _backproject_private, ()
-    return _backproject_direct, ()
+    enough_memory && 2 * n * n_angles ≥ 3 * n_chunks * N && return _backproject_private!, ()
+    return _backproject_direct!, ()
 end
 
 # other number types

@@ -254,6 +254,7 @@ using JLArrays
         end
     end
 
+    include("inplace.jl")
     include("methods.jl")
     include("rectangles.jl")
     include("analytical.jl")

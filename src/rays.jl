@@ -692,13 +692,12 @@ _convert_μ(μ::AbstractArray, sz, ::Type{T}) where T = T.(reshape(μ, sz))
 # padded buffers for the image and the transposed one
 _packed_size((N₁, N₂)) = (N₁ + 3, N₂ + 3)
 
-function _radon_packed(img::AbstractArray{T, 3}, angles, weights, geometry, μ, 
-                       K=_slices_radon(KernelAbstractions.get_backend(img), size(img, 3))) where T
+function _radon_packed!(sinogram, img::AbstractArray{T, 3}, angles, weights, geometry, μ, 
+                        K=_slices_radon(KernelAbstractions.get_backend(img), size(img, 3))) where T
     backend = KernelAbstractions.get_backend(img)
     N₁, N₂, Nz = size(img)
     inputs = _ray_inputs(img, weights, geometry)
     params = _ray_parameters(geometry, T)
-    sinogram = similar(img, (length(weights), length(angles), Nz))
 
     buffers = map(sz -> similar(img, _packed_type(K, T), _packed_size(sz)), ((N₁, N₂), (N₂, N₁)))
     absorption = _absorption_buffer(img, μ, buffers)
@@ -712,7 +711,7 @@ function _radon_packed(img::AbstractArray{T, 3}, angles, weights, geometry, μ,
                 ndrange=(size(sinogram, 1), size(sinogram, 2)))
     end
     KernelAbstractions.synchronize(backend)
-    return sinogram
+    return nothing
 end
 
 function _pack_image!(backend, buffers, img, z₀, K)
@@ -722,30 +721,28 @@ function _pack_image!(backend, buffers, img, z₀, K)
     return nothing
 end
 
-function _radon_direct(img::AbstractArray{T, 3}, angles, weights, geometry, μ) where T
+function _radon_direct!(sinogram, img::AbstractArray{T, 3}, angles, weights, geometry, μ) where T
     backend = KernelAbstractions.get_backend(img)
-    sinogram = similar(img, (length(weights), length(angles), size(img, 3)))
     radon_direct_kernel!(backend)(sinogram, img, _absorption(img, μ), _ray_inputs(img, weights, geometry)..., angles, 
                                   _ray_parameters(geometry, T), ndrange=size(sinogram))
     KernelAbstractions.synchronize(backend)
-    return sinogram
+    return nothing
 end
 
-function _backproject_direct(sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ) where T
+function _backproject_direct!(img, sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ) where T
     backend = KernelAbstractions.get_backend(sinogram)
-    img = fill!(similar(sinogram, (_image_size(geometry)..., size(sinogram, 3))), 0)
+    fill!(img, 0)
     scatter_direct_kernel!(backend)(img, sinogram, _absorption(sinogram, μ), _ray_inputs(sinogram, weights, geometry)..., 
                                     angles, _ray_parameters(geometry, T), ndrange=size(sinogram))
     KernelAbstractions.synchronize(backend)
-    return img
+    return nothing
 end
 
-function _backproject_lockstep(sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ) where T
+function _backproject_lockstep!(img, sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ) where T
     backend = KernelAbstractions.get_backend(sinogram)
     (N₁, N₂), Nz = _image_size(geometry), size(sinogram, 3)
     inputs = _ray_inputs(sinogram, weights, geometry)
     params = _ray_parameters(geometry, T)
-    img = similar(sinogram, (N₁, N₂, Nz))
 
     buffers = map(sz -> similar(sinogram, T, _packed_size(sz)), ((N₁, N₂), (N₂, N₁)))
     absorption = μ isa AbstractArray ? map(similar, buffers) : _absorption(sinogram, μ)
@@ -758,7 +755,7 @@ function _backproject_lockstep(sinogram::AbstractArray{T, 3}, angles, weights, g
         merge_kernel!(backend)(img, buffers..., iz, ndrange=(N₁, N₂))
     end
     KernelAbstractions.synchronize(backend)
-    return img
+    return nothing
 end
 
 # One buffer for each thread, but at most 2 GiB
@@ -767,15 +764,14 @@ function _n_chunks(::Type{T}, n_angles, N₁, N₂, Nz) where T
     return clamp(2^31 ÷ bytes, 1, min(Threads.nthreads(), n_angles))
 end
 
-function _backproject_private(sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, 
-                              n_chunks=_n_chunks(T, size(sinogram, 2), _image_size(geometry)..., size(sinogram, 3)), 
-                              K=_slices_private(_image_size(geometry)..., size(sinogram, 3))) where T
+function _backproject_private!(img, sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, 
+                               n_chunks=_n_chunks(T, size(sinogram, 2), _image_size(geometry)..., size(sinogram, 3)), 
+                               K=_slices_private(_image_size(geometry)..., size(sinogram, 3))) where T
     backend = KernelAbstractions.get_backend(sinogram)
     (N₁, N₂), Nz = _image_size(geometry), size(sinogram, 3)
     inputs = _ray_inputs(sinogram, weights, geometry)
     params = _ray_parameters(geometry, T)
-    img = similar(sinogram, (N₁, N₂, Nz))
-    
+
     buffers = similar(sinogram, Packed{_value(K), T}, (_packed_size((N₁, N₂))..., n_chunks))
     absorption = μ isa AbstractArray ? similar(buffers, _packed_size((N₁, N₂))) : _absorption(sinogram, μ)
     for z₀ in 0:_value(K):Nz-1
@@ -784,7 +780,7 @@ function _backproject_private(sinogram::AbstractArray{T, 3}, angles, weights, ge
         merge_private_kernel!(backend, 1)(img, buffers, z₀, K, ndrange=N₂)
     end
     KernelAbstractions.synchronize(backend)
-    return img
+    return nothing
 end
 
 # number of slices which are processed at once. 32 is too large for the tuple methods of Julia

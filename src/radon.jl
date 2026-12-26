@@ -1,8 +1,11 @@
-export radon
+export radon, radon!
+
+# as many rays as possible with a distance of 1
+_default_geometry(img) = RadonParallelCircle(size(img, 1), -(size(img, 1) - 1)÷2:(size(img, 1) - 1)÷2)
 
 # handle 2D
 function radon(img::AbstractArray{T, 2}, angles::AbstractArray{T2, 1};
-        geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2), μ=nothing) where {T, T2}
+        geometry=_default_geometry(img), μ=nothing) where {T, T2}
     dropdims(radon(reshape(img, (size(img)..., 1)), angles; geometry, μ); dims=3)
 end
 
@@ -104,13 +107,57 @@ julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2, [2,1,0,1,2]))
 ```
 """
 function radon(img::AbstractArray{T, 3}, angles_T::AbstractVector;
-        geometry=RadonParallelCircle(size(img, 1), -(size(img,1)-1)÷2:(size(img,1)-1)÷2),
-        μ=nothing) where  {T}
+        geometry=_default_geometry(img), μ=nothing) where {T}
     return _radon(img, angles_T, geometry, μ)
 end
 
+"""
+    radon!(sinogram, I, θs; <kwargs>)
+
+Same as [`radon`](@ref) but the result is stored in `sinogram`, which is overwritten and returned.
+`sinogram` has the size `(length(geometry.in_height), length(θs))`, and `size(I, 3)` as third dimension if `I` is a 3D array. 
+It must not share memory with `I`.
+
+# Examples
+```jldoctest
+julia> sinogram = zeros(5, 1);
+
+julia> radon!(sinogram, ones(6, 6), [0]);
+
+julia> sinogram
+5×1 Matrix{Float64}:
+ 1.0
+ 3.7320508075688767
+ 5.0
+ 3.7320508075688767
+ 1.0
+```
+"""
+function radon!(sinogram::AbstractArray{<:Any, 3}, img::AbstractArray{<:Any, 3}, angles::AbstractVector;
+        geometry=_default_geometry(img), μ=nothing)
+    _check_output_size(sinogram, (length(geometry.in_height), length(angles), size(img, 3)))
+    _radon!(sinogram, img, angles, geometry, μ)
+    return sinogram
+end
+
+function radon!(sinogram::AbstractMatrix, img::AbstractMatrix, angles::AbstractVector; geometry=_default_geometry(img), μ=nothing)
+    radon!(reshape(sinogram, (size(sinogram)..., 1)), reshape(img, (size(img)..., 1)), angles; geometry, μ)
+    return sinogram
+end
+
+# the kernels write with @inbounds
+_check_output_size(output, sz) = size(output) == sz || 
+    throw(DimensionMismatch("size of the output is $(size(output)) but has to be $sz"))
+
+function _radon(img::AbstractArray{T, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
+    sinogram = similar(img, (length(geometry.in_height), length(angles), size(img, 3)))
+    _radon!(sinogram, img, angles, geometry, μ)
+    return sinogram
+end
+
 # Optimized methods for the number types which are supported by GPUs
-function _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector, geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
+function _radon!(sinogram::AbstractArray{T, 3}, img::AbstractArray{T, 3}, angles_T::AbstractVector, 
+                 geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
     _check_image_size(img, geometry)
     @assert length(geometry.in_height) == length(geometry.weights) "Each ray requires a weight"
     geometry isa RadonFlexible && @assert length(geometry.in_height) == length(geometry.out_height)
@@ -119,9 +166,15 @@ function _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector, geometry::Ra
 
     n_rays = length(angles) * length(weights)
     backend = KernelAbstractions.get_backend(img)
-    method = _prefer_packed(backend, n_rays, size(img, 1), size(img, 2), μ) ? _radon_packed : _radon_direct
-    # The compiler can't infer the type because the number of slices, which are processed at once, depends on the size 
-    return method(img, angles, weights, geometry, _convert_μ(μ, size(img), T))::_result_type(img)
+    method! = _prefer_packed(backend, n_rays, size(img, 1), size(img, 2), μ) ? _radon_packed! : _radon_direct!
+    method!(sinogram, img, angles, weights, geometry, _convert_μ(μ, size(img), T))
+    return nothing
+end
+
+# other number types
+function _radon!(sinogram::AbstractArray{<:Any, 3}, img::AbstractArray{<:Any, 3}, angles::AbstractVector, geometry::RadonGeometry, μ)
+    sinogram .= _radon(img, angles, geometry, μ)
+    return nothing
 end
 
 # Copies of the image are only worth it if there are enough rays. The numbers are measured
@@ -131,8 +184,6 @@ function _prefer_packed(backend, n_rays, N₁, N₂, μ)
     # The cache of a GPU is sufficient for small images. An array μ needs to be copied too
     return n_rays ≥ (N ≤ 256 ? 64 : μ isa AbstractArray ? 24 : 8) * N
 end
-
-_result_type(prototype) = Base.promote_op(similar, typeof(prototype), Dims{3})
 
 function _check_image_size(img, geometry::RadonCircle)
     @assert size(img, 1) == size(img, 2) "Arrays has to be quadratically shaped. See `RadonParallelRectangle` for other shapes"

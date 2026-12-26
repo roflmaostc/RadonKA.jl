@@ -43,6 +43,9 @@ end
             img_A = backproject(sinogram_A, A(angles); geometry, μ=μ_A)
             @test img_A isa A{T, 3}
             @test Array(img_A) ≈ img rtol=rtol
+            # in-place
+            @test radon!(fill!(similar(sinogram_A), NaN), A(x), angles; geometry, μ=μ_A) ≈ sinogram_A
+            @test backproject!(fill!(similar(img_A), NaN), sinogram_A, angles; geometry, μ=μ_A) ≈ img_A
         end
     end
 

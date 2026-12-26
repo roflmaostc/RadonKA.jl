@@ -1,6 +1,6 @@
 module RadonKAMooncakeExt
 
-using RadonKA: RadonKA, RadonGeometry, _radon, _backproject, _filter_sinogram, _ramp_filter, _adjoint, _filter_gradient, _check_constant
+using RadonKA: RadonKA, RadonGeometry, _radon, _backproject, _radon!, _backproject!, _filter_sinogram, _ramp_filter, _adjoint, _filter_gradient, _check_constant
 using Mooncake: Mooncake, @is_primitive, @mooncake_overlay, @zero_derivative, CoDual, Dual, MinimalCtx, NoRData, 
                 primal, tangent, zero_fcodual, zero_rdata
 
@@ -35,6 +35,34 @@ for f in (:_radon, :_backproject)
             return NoRData(), NoRData(), map(_unknown_derivative, args)...
         end
         return y, pullback
+    end
+end
+
+# In-place versions
+for (f!, f) in ((:_radon!, :_radon), (:_backproject!, :_backproject))
+    @eval @is_primitive MinimalCtx Tuple{typeof($f!), DenseArray{<:Numbers, 3}, DenseArray{<:Numbers, 3}, AbstractVector, RadonGeometry, Any}
+
+    @eval function Mooncake.frule!!(::Dual{typeof($f!)}, y::Dual{<:DenseArray}, x::Dual{<:DenseArray}, args::Vararg{Dual, 3})
+        foreach(_check_constant ∘ tangent, args)
+        values = map(primal, args)
+        $f!(tangent(y), tangent(x), values...)
+        $f!(primal(y), primal(x), values...)
+        return Mooncake.zero_dual(nothing)
+    end
+
+    @eval function Mooncake.rrule!!(::CoDual{typeof($f!)}, y::CoDual{<:DenseArray}, x::CoDual{<:DenseArray}, args::Vararg{CoDual, 3})
+        values = map(primal, args)
+        # Mooncake requires that the pullback restores the previous state
+        previous = copy(primal(y)), copy(tangent(y))
+        $f!(primal(y), primal(x), values...)
+        fill!(tangent(y), 0)
+        function pullback(::NoRData)
+            tangent(x) .+= _adjoint($f)(tangent(y), values...)
+            copyto!(primal(y), previous[1])
+            copyto!(tangent(y), previous[2])
+            return NoRData(), NoRData(), NoRData(), map(_unknown_derivative, args)...
+        end
+        return zero_fcodual(nothing), pullback
     end
 end
 

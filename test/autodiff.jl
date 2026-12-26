@@ -41,6 +41,16 @@ const FORWARD_BACKENDS = [AutoForwardDiff(), AutoMooncakeForward(),
             @test batch[1] ≈ radon(dx, angles) && batch[2] ≈ y
         end
 
+        # ReverseDiff doesn't support mutation, Zygote neither
+        backend isa Union{AutoZygote, AutoReverseDiff} || @testset "In-place" begin
+            radon_angles!(y, x) = (radon!(y, x, angles); nothing)
+            backproject_angles!(x, y) = (backproject!(x, y, angles); nothing)
+            @test only(DI.pushforward(radon_angles!, zero(y), backend, x, (dx,))) ≈ radon(dx, angles)
+            @test only(DI.pullback(radon_angles!, zero(y), backend, x, (y,))) ≈ backproject(y, angles)
+            @test only(DI.pushforward(backproject_angles!, zero(x), backend, y, (2y,))) ≈ 2 .* backproject(y, angles)
+            @test only(DI.pullback(backproject_angles!, zero(x), backend, y, (dx,))) ≈ radon(dx, angles)
+        end
+
         @testset "Constant arguments" begin
             l(x, y, angles) = sum(abs2, radon(x, angles) .- y)
             @test DI.gradient(l, backend, dx, Constant(y), Constant(angles)) ≈ 2 .* backproject(radon(dx .- x, angles), angles)

@@ -1,21 +1,38 @@
 # There are several internal methods which evaluate the same operator. 
 # Compare all of them with the straightforward implementation in `reference.jl`.
 
-all_radon_methods() = (RadonKA._radon_packed, RadonKA._radon_direct)
+# The methods write into an existing array. NaN ensures that all previous values are overwritten
+function out_of_place(radon_method!::Function)
+    return function (img, angles, weights, geometry, μ)
+        sinogram = fill!(similar(img, (length(weights), length(angles), size(img, 3))), NaN)
+        radon_method!(sinogram, img, angles, weights, geometry, μ)
+        return sinogram
+    end
+end
+
+function out_of_place(backproject_method!::Function, args)
+    return function (sinogram, angles, weights, geometry, μ)
+        img = fill!(similar(sinogram, (RadonKA._image_size(geometry)..., size(sinogram, 3))), NaN)
+        backproject_method!(img, sinogram, angles, weights, geometry, μ, args...)
+        return img
+    end
+end
+
+all_radon_methods() = map(out_of_place, (RadonKA._radon_packed!, RadonKA._radon_direct!))
 
 # all methods which support this geometry
 function all_backproject_methods(geometry, μ, ::Type{T}) where T
-    methods = Any[(RadonKA._backproject_direct, ()), 
-                  (RadonKA._backproject_lockstep, ()),
-                  (RadonKA._backproject_private, (1,)),
-                  (RadonKA._backproject_private, (3,))]
+    methods = Any[(RadonKA._backproject_direct!, ()), 
+                  (RadonKA._backproject_lockstep!, ()),
+                  (RadonKA._backproject_private!, (1,)),
+                  (RadonKA._backproject_private!, (3,))]
     if isnothing(μ) || (μ isa Number && geometry isa RadonKA.RadonCircle)
         spacing = RadonKA._equal_spacing(geometry, T)
-        isnothing(spacing) || push!(methods, (RadonKA._backproject_pixels, spacing))
+        isnothing(spacing) || push!(methods, (RadonKA._backproject_pixels!, spacing))
         order = RadonKA._ray_order(geometry)
-        isnothing(order) || push!(methods, (RadonKA._backproject_pixels_flexible, (order,)))
+        isnothing(order) || push!(methods, (RadonKA._backproject_pixels_flexible!, (order,)))
     end
-    return methods
+    return [out_of_place(method!, args) for (method!, args) in methods]
 end
 
 @testset "Internal methods" begin
@@ -59,8 +76,8 @@ end
             for method in all_radon_methods()
                 @test method(array, angles, w, geometry, μ) ≈ sinogram
             end
-            for (method, args) in all_backproject_methods(geometry, μ, Float64)
-                @test method(y, angles, w, geometry, μ, args...) ≈ img
+            for method in all_backproject_methods(geometry, μ, Float64)
+                @test method(y, angles, w, geometry, μ) ≈ img
             end
         end
     end
@@ -90,8 +107,8 @@ end
             truth = backproject(Float64.(y), Float64.(angles_32); μ)
             error_reference = sum(abs, RadonKA._backproject_reference(y, angles_32, geometry, μ) .- truth)
             @test eltype(backproject(y, angles_32; μ)) == Float32
-            for (method, args) in all_backproject_methods(geometry, μ, Float32)
-                @test sum(abs, method(y, angles_32, ones(Float32, 199), geometry, μ, args...) .- truth) ≤ 1.1 * error_reference
+            for method in all_backproject_methods(geometry, μ, Float32)
+                @test sum(abs, method(y, angles_32, ones(Float32, 199), geometry, μ) .- truth) ≤ 1.1 * error_reference
             end
         end
     end
@@ -123,8 +140,8 @@ end
                     @test sinogram[:, 2] ≈ [sum(array[center + i, :]) for i in 2:-1:-1]
                     @test sinogram[:, 3] ≈ [sum(array[:, center + i]) for i in 2:-1:-1]
                 end
-                for (backproject_method, args) in all_backproject_methods(geometry, nothing, T)
-                    @test sum(sinogram .* y) ≈ sum(backproject_method(y, angles_T, w, geometry, nothing, args...) .* array)
+                for backproject_method in all_backproject_methods(geometry, nothing, T)
+                    @test sum(sinogram .* y) ≈ sum(backproject_method(y, angles_T, w, geometry, nothing) .* array)
                 end
             end
         end
@@ -150,8 +167,8 @@ end
         end
         y = rand(Float32, 331, length(angles), 1)
         reference = backproject(Float64.(y), Float64.(angles); geometry)
-        for (method, args) in all_backproject_methods(geometry, nothing, Float32)
-            @test maximum(abs, method(y, angles, w, geometry, nothing, args...) .- reference) < 0.05
+        for method in all_backproject_methods(geometry, nothing, Float32)
+            @test maximum(abs, method(y, angles, w, geometry, nothing) .- reference) < 0.05
         end
     end
 

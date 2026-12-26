@@ -1,10 +1,11 @@
 module RadonKAEnzymeCoreExt
 
-using RadonKA: _radon, _backproject, _filter_sinogram, _adjoint, _filter_gradient, _check_constant
+using RadonKA: _radon, _backproject, _radon!, _backproject!, _filter_sinogram, _adjoint, _filter_gradient, _check_constant
 using EnzymeCore: Annotation, Active, BatchDuplicated, BatchDuplicatedNoNeed, Const, Duplicated, DuplicatedNoNeed, make_zero
 using EnzymeCore.EnzymeRules: EnzymeRules, needs_primal, needs_shadow, overwritten, width
 
 const Projector = Union{typeof(_radon), typeof(_backproject)}
+const InplaceProjector = Union{typeof(_radon!), typeof(_backproject!)}
 const Operator = Union{Projector, typeof(_filter_sinogram)}
 
 _shadows(x::Union{Duplicated, DuplicatedNoNeed}) = (x.dval,)
@@ -80,6 +81,43 @@ function EnzymeRules.reverse(config, f::Const{<:Operator}, ::Type{<:Annotation},
     end
     f.val isa Projector || return (nothing, nothing)
     return (nothing, map(_unknown_derivative, args)...)
+end
+
+
+# In-place versions: y = A * x
+_out_of_place(::typeof(_radon!)) = _radon
+_out_of_place(::typeof(_backproject!)) = _backproject
+
+function EnzymeRules.forward(config, f!::Const{<:InplaceProjector}, ::Type{<:Annotation}, y::Annotation{<:AbstractArray}, 
+                             x::Annotation{<:AbstractArray}, args::Vararg{Annotation})
+    if !(y isa Const)
+        for k in 1:width(config)
+            _is_constant(y, k) || copyto!(_shadows(y)[k], _derivative(_out_of_place(f!.val), x, args, k))
+        end
+    end
+    f!.val(y.val, x.val, map(arg -> arg.val, args)...)
+    return nothing
+end
+
+function EnzymeRules.augmented_primal(config, f!::Const{<:InplaceProjector}, ::Type{<:Annotation}, y::Annotation{<:AbstractArray}, 
+                                      x::Annotation{<:AbstractArray}, args::Vararg{Annotation, N}) where N
+    f!.val(y.val, x.val, map(arg -> arg.val, args)...)
+    saved = ntuple(k -> overwritten(config)[k + 3] ? deepcopy(args[k].val) : nothing, Val(N))
+    return EnzymeRules.AugmentedReturn(nothing, nothing, saved)
+end
+
+function EnzymeRules.reverse(config, f!::Const{<:InplaceProjector}, ::Type{<:Annotation}, saved, y::Annotation{<:AbstractArray}, 
+                             x::Annotation{<:AbstractArray}, args::Vararg{Annotation, N}) where N
+    y isa Const && return (nothing, nothing, map(_ -> nothing, args)...)
+    values = ntuple(k -> isnothing(saved[k]) ? args[k].val : saved[k], Val(N))
+    for k in 1:width(config)
+        _is_constant(y, k) && continue
+        ȳ = _shadows(y)[k]
+        _is_constant(x, k) || (_shadows(x)[k] .+= _adjoint(_out_of_place(f!.val))(ȳ, values...))
+        # the previous values of y were overwritten
+        fill!(ȳ, 0)
+    end
+    return (nothing, nothing, map(_unknown_derivative, args)...)
 end
 
 end

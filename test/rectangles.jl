@@ -51,8 +51,8 @@ include("oracle.jl")
             for method in all_radon_methods()
                 @test method(x, angles, w, geometry, μ) ≈ sinogram atol=1e-9
             end
-            for (method, args) in all_backproject_methods(geometry, μ, Float64)
-                @test method(y, angles, w, geometry, μ, args...) ≈ img atol=1e-9
+            for method in all_backproject_methods(geometry, μ, Float64)
+                @test method(y, angles, w, geometry, μ) ≈ img atol=1e-9
             end
         end
     end

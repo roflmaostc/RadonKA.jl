@@ -311,12 +311,11 @@ function _ray_order(geometry)
     return nothing
 end
 
-function _backproject_pixels_flexible(sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, 
-                                      reversed=_ray_order(geometry)) where T
+function _backproject_pixels_flexible!(img, sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, 
+                                       reversed=_ray_order(geometry)) where T
     (N₁, N₂), Nz = _image_size(geometry), size(sinogram, 3)
     n, n_angles = size(sinogram, 1), size(sinogram, 2)
     backend = KernelAbstractions.get_backend(sinogram)
-    img = similar(sinogram, (N₁, N₂, Nz))
 
     region = _region(geometry, T)
     radius, distance = region isa CircleRegion ? (region.radius, region.radius) : (nothing, region.distance)
@@ -354,5 +353,5 @@ function _backproject_pixels_flexible(sinogram::AbstractArray{T, 3}, angles, wei
                                             ndrange=length(pixels))
     end
     KernelAbstractions.synchronize(backend)
-    return img
+    return nothing
 end

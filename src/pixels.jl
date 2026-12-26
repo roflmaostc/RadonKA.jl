@@ -296,11 +296,10 @@ function _border_pixels(prototype, par, geometry::RadonCircle)
     return copyto!(similar(prototype, eltype(pixels), size(pixels)), pixels)
 end
 
-function _backproject_pixels(sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, h₀, Δ) where T
+function _backproject_pixels!(img, sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ, h₀, Δ) where T
     (N₁, N₂), Nz = _image_size(geometry), size(sinogram, 3)
     n, n_angles = size(sinogram, 1), size(sinogram, 2)
     backend = KernelAbstractions.get_backend(sinogram)
-    img = similar(sinogram, (N₁, N₂, Nz))
 
     table = _allocate_angles(sinogram, n_angles)
     pixels_angles_kernel!(backend)(table, angles, h₀, Δ, _tie_tolerance(geometry, T), ndrange=n_angles)
@@ -336,5 +335,5 @@ function _backproject_pixels(sinogram::AbstractArray{T, 3}, angles, weights, geo
         isnothing(pixels) || border_kernel!(img, S, pixels, table, par, Int32(n_angles), z₀, K, R, ndrange=length(pixels))
     end
     KernelAbstractions.synchronize(backend)
-    return img
+    return nothing
 end
