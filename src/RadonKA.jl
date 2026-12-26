@@ -13,6 +13,7 @@ include("radon.jl")
 include("backproject.jl")
 include("backproject_filtered.jl")
 include("fast.jl")
+include("fast_flexible.jl")
 
 
 # PrecompileTools

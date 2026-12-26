@@ -284,6 +284,34 @@ using Zygote
             end
         end
 
+        # depending on the size, `backproject` chooses one of two methods for those rays. Test both explicitly
+        @testset "Backprojection of sorted rays: N=$N, Nz=$Nz" for N in [4, 5, 16, 33], Nz in [1, 3, 7, 18]
+            r = (N - 1) ÷ 2
+            n = 2r + 1
+            random = sort(r .* (2 .* rand(n) .- 1))
+            heights = [(-r:r, 0.37 .* (-r:r)),
+                       (r:-1:-r, 0.37 .* (r:-1:-r)),
+                       (-r:r, zeros(n)),
+                       (zeros(n), -r:r),
+                       # focus at the edge of the circle
+                       (random, fill(r, n)),
+                       (random, sort(r .* (2 .* rand(n) .- 1))),
+                       # some rays are identical
+                       (repeat(random, inner=2), repeat(random, inner=2)),
+                       ([0.3], [-0.9])]
+            for (in_height, out_height) in heights, μ in [nothing, 0.07]
+                geometry = RadonFlexibleCircle(N, in_height, out_height, rand(length(in_height)))
+                order = RadonKA._ray_order(geometry)
+                @test order === (first(in_height) > last(in_height))
+                y = randn(length(in_height), length(angles), Nz)
+                reference = backproject(y, angles; geometry, μ)
+                @test RadonKA._backproject_pixels_flexible(y, angles, geometry.weights, geometry, μ, order) ≈ reference
+                @test RadonKA._backproject_rays(y, angles, geometry.weights, geometry, μ) ≈ reference
+            end
+            # rays cross each other
+            @test isnothing(RadonKA._ray_order(RadonFlexibleCircle(N, -r:r, r:-1:-r)))
+        end
+
         @testset "Float32 is as accurate as reference" begin
             N = 200
             array = rand(Float32, N, N, 2)

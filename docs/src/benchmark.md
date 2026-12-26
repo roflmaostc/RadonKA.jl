@@ -20,11 +20,13 @@ The columns show the time of the default and the specialized implementation.
 |(1920, 1920), parallel           |77ms → 9.5ms (8.1x)       |556ms → 8.3ms (67x)        |
 |(1920, 1920), parallel, `μ` const|79ms → 11ms (7.1x)        |553ms → 19ms (28x)         |
 |(1920, 1920), parallel, `μ` array|544ms → 65ms (8.4x)       |996ms → 162ms (6.2x)       |
-|(1920, 1920), flexible           |51ms → 10ms (5.0x)        |497ms → 109ms (4.6x)       |
+|(1920, 1920), flexible           |51ms → 10ms (5.0x)        |499ms → 54ms (9.3x)        |
+|(1920, 1920), flexible, `μ` const|55ms → 12ms (4.5x)        |497ms → 80ms (6.2x)        |
 |(512, 512, 100), parallel           |255ms → 28ms (9.2x)    |634ms → 39ms (16x)         |
 |(512, 512, 100), parallel, `μ` const|307ms → 32ms (9.6x)    |641ms → 57ms (11x)         |
 |(512, 512, 100), parallel, `μ` array|618ms → 84ms (7.4x)    |959ms → 537ms (1.8x)       |
-|(512, 512, 100), flexible           |278ms → 30ms (9.3x)    |735ms → 393ms (1.9x)       |
+|(512, 512, 100), flexible           |276ms → 30ms (9.3x)    |729ms → 75ms (9.8x)        |
+|(512, 512, 100), flexible, `μ` const|333ms → 34ms (9.7x)    |741ms → 85ms (8.7x)        |
 
 | CPU (24 threads)                | Radon                    | Backprojection            |
 |---------------------------------|--------------------------|---------------------------|
@@ -33,9 +35,11 @@ The columns show the time of the default and the specialized implementation.
 |(1920, 1920), flexible           |1.32s → 0.24s (5.5x)      |1.72s → 0.58s (3.0x)       |
 |(512, 512, 100), parallel           |7.85s → 0.40s (20x)    |8.26s → 0.96s (8.6x)       |
 |(512, 512, 100), parallel, `μ` const|11.9s → 2.14s (5.5x)   |13.8s → 4.04s (3.4x)       |
-|(512, 512, 100), flexible           |8.80s → 0.45s (19x)    |9.33s → 4.13s (2.3x)       |
+|(512, 512, 100), flexible           |8.80s → 0.45s (19x)    |9.33s → 1.35s (6.9x)       |
 
-The backprojection is the fastest for equally spaced rays of `RadonParallelCircle` without an absorption array because then no atomic operations are required.
+The backprojection is the fastest for equally spaced rays of `RadonParallelCircle` without an absorption array.
+Rays of `RadonFlexibleCircle` and not equidistant rays are also processed without atomic operations if they do not cross each other, i.e. `in_height` and `out_height` are sorted in the same direction.
+Crossing rays, absorption arrays and small problems use atomic operations. The same holds for single slices on the CPU because it is faster there.
 
 
 ## RadonKA.jl
