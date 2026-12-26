@@ -227,6 +227,9 @@ using Zygote
         geometry = RadonParallelCircle(32, -15:0.1:15)
         sinogram2 = radon(array3, angles2; geometry)
         @test ≈(backproject_filtered(sinogram2, angles2; geometry, filter=ones((size(sinogram2, 1)))), backproject(sinogram2, angles2; geometry)) 
+        # filter as range
+        filter = range(0, 1, size(sinogram2, 1))
+        @test backproject_filtered(sinogram2, angles2; geometry, filter) ≈ backproject_filtered(sinogram2, angles2; geometry, filter=collect(filter))
     end
 
     @testset "Test gradients" begin
