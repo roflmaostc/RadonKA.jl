@@ -32,7 +32,7 @@ The input and the result stay on the GPU, so no transfers are included.
 The *adjoint mismatch* is the relative difference between ``\langle A x, A x \rangle`` and ``\langle x, B A x \rangle`` for normally distributed ``x``.
 It is 0 if the backprojection ``B`` is the exact adjoint of the Radon transform ``A``, which matters for gradient based optimization.
 torch-radon and ASTRA interpolate the sinogram during the backprojection, which is only an approximation of the adjoint.
-If this is acceptable, torch-radon is the fastest choice for the backprojection of fan beams.
+If this is acceptable, torch-radon is the fastest choice for the backprojection of fan beams, and for all cases if half precision is sufficient (see below).
 
 The fan beam of ASTRA is only available in 2D, so the slices are processed in a loop. TIGRE offers cone beams instead of a stack of fan beams.
 
@@ -53,16 +53,32 @@ The fan beam of ASTRA is only available in 2D, so the slices are processed in a 
 
 ASTRA and scikit-image use a single thread and are called for each slice.
 
-!!! note
-    Reproduce the comparison with [`comparison.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.jl) and
-    [`comparison.py`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.py). 
-    For Matlab there is [`comparison.m`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.m).
-    Matlab R2023a (measured in 2024) needs 0.39 s and 0.37 s in 2D, and 9.0 s and 3.2 s in 3D on the same CPU.
+### Half precision
+torch-radon can also store the arrays with 16 bit (`Float16`). RadonKA.jl was measured with `Float32`. For the 3D volume:
+
+| | Radon, parallel | Backprojection, parallel | Radon, fan | Backprojection, fan |
+|:---|---:|---:|---:|---:|
+| RadonKA.jl, `Float32` | 29.4 ms | 34.9 ms | 45.1 ms | 108.0 ms |
+| torch-radon 4.0, `Float32` | 62.2 ms | 63.5 ms | 96.6 ms | 65.6 ms |
+| torch-radon 4.0, `Float16` | **20.9 ms** | **20.7 ms** | **25.1 ms** | **27.9 ms** |
+
+The additional relative error is only about 0.03 %, but values above 65504 overflow. The arrays have to be scaled, and the number of slices has to be a multiple of 4.
+
+### Reproduce the results
+Everything is in the folder [`benchmark`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark). It installs all libraries in separate environments:
+```bash
+cd benchmark
+./run.sh setup julia cpu gpu leap
+./run.sh            # small arrays, to try it
+./run.sh full       # the arrays of this page
+```
+For Matlab there is [`comparison.m`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.m).
+Matlab R2023a (measured in 2024) needs 0.39 s and 0.37 s in 2D, and 9.0 s and 3.2 s in 3D on the same CPU.
 
 ## Geometries and absorption
 Comparison of the implementation of version 0.6.3 (left) with the current one (right) for the 3D volume. Both evaluate the same operator.
 The rectangular geometries did not exist before.
-Reproduce it with [`benchmark.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/benchmark.jl).
+It was created with [`geometries.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/geometries.jl).
 
 ### GPU
 | Geometry | `μ` | Radon | Backprojection |
@@ -101,6 +117,12 @@ Reproduce it with [`benchmark.jl`](https://github.com/roflmaostc/RadonKA.jl/tree
 | `RadonFlexibleRectangle` | - | 219 ms | 707 ms |
 | `RadonFlexibleRectangle` | constant | 519 ms | 1.15 s |
 | `RadonFlexibleRectangle` | array | 7.67 s | 8.3 s |
+
+## What limits the performance?
+Measured for the 3D volume on the RTX 3060:
+* **Memory bandwidth:** not the limit. The memory of the GPU is only busy for 26 % (`radon`) and 11 % (`backproject`) of the time, almost everything is read from the caches.
+  `radon` reaches the power limit of the GPU instead.
+* **Memory size:** a volume of size `(512, 512, 512)` and its sinogram with 500 angles need 1 GB. Larger volumes can be processed in parts along `z`, see the [tutorial](tutorial.md).
 
 ## Performance tips
 RadonKA.jl selects one of several methods, depending on the backend, the geometry, `μ` and the number of rays.

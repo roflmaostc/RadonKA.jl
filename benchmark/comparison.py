@@ -1,16 +1,12 @@
 """
-Benchmark of ASTRA, torch-radon, TIGRE and LEAP (GPU), and of ASTRA and scikit-image (CPU). `comparison.jl` does the same for RadonKA.jl.
+Benchmark of ASTRA, torch-radon, TIGRE and LEAP (GPU), and of ASTRA, scikit-image and SciPy (CPU). `comparison.jl` does the same for RadonKA.jl.
 
-    python comparison.py gpu        # torch-radon, ASTRA, TIGRE
-    python comparison.py leap
-    python comparison.py cpu
+    python comparison.py gpu [full]        # torch-radon, ASTRA, TIGRE
+    python comparison.py leap [full]
+    python comparison.py cpu [full]
 
-Used versions:
-- torch-radon 4.0:   conda install -c conda-forge carterbox-torch-radon
-- ASTRA 2.6:         pip install astra-toolbox
-- TIGRE 3.4:         wheel from https://github.com/CERN/TIGRE/releases
-- LEAP 1.26:         conda install -c conda-forge leapct (separate environment)
-- scikit-image 0.26: pip install scikit-image
+`run.sh` installs the libraries and runs everything. Libraries which are not installed are skipped.
+Without `full`, small arrays are used. A size is skipped if it might need more than half of the free memory.
 
 All GPU libraries get and return arrays which are already on the GPU, so no transfer between CPU and GPU is included.
 Besides the time, the script prints
@@ -22,8 +18,10 @@ import time
 
 import numpy as np
 
-N_ANGLES = 500
-SIZES = [(1920, 1), (512, 100)]
+FULL = "full" in sys.argv
+# (N, Nz) for Nz images with the size (N, N). The same as in `common.jl`
+SIZES = [(1920, 1), (512, 100)] if FULL else [(512, 1), (256, 32)]
+N_ANGLES = 500 if FULL else 200
 ANGLES = np.linspace(0, 2 * np.pi, N_ANGLES, endpoint=False).astype(np.float32)
 # Gaussians: amplitude, x, y, σ. Relative to the size of the image
 BLOBS = [(1.0, 0.1, 0.05, 0.05), (0.7, -0.2, 0.15, 0.03), (0.5, 0.05, -0.25, 0.08)]
@@ -64,7 +62,21 @@ def error(sinogram, N, geometry):
     return min(np.linalg.norm(sinogram - c) / np.linalg.norm(c) for c in candidates)
 
 
-def minimum_time(f, sync, budget=5):
+def enough_memory(N, Nz, gpu):
+    """False if more than half of the free memory of the computer or the GPU might be required"""
+    required = 12 * 4 * (N**2 + 2 * N * N_ANGLES) * Nz
+    with open("/proc/meminfo") as file:
+        free = next(int(line.split()[1]) * 1024 for line in file if line.startswith("MemAvailable"))
+    if gpu:
+        import torch
+        free = min(free, torch.cuda.mem_get_info()[0])
+    if required < free / 2:
+        return True
+    print(f"Skip ({N}, {N}, {Nz}): requires up to {required / 2**30:.1f} GB, but only {free / 2**30:.1f} GB are free", file=sys.stderr)
+    return False
+
+
+def minimum_time(f, sync, budget=2):
     def call():
         t = time.perf_counter()
         f()
@@ -81,7 +93,7 @@ def minimum_time(f, sync, budget=5):
 
 
 def report(name, geometry, N, Nz, t_radon, t_back, err, mismatch):
-    t_radon, t_back = (f"{1000 * t:.1f}ms" if t < 1 else f"{t:.2f}s" for t in (t_radon, t_back))
+    t_radon, t_back = (f"{1000 * t:.1f} ms" if t < 1 else f"{t:.2f} s" for t in (t_radon, t_back))
     print(f"| ({N}, {N}{'' if Nz == 1 else f', {Nz}'}) | {geometry} | {name} | {t_radon} | {t_back} | {err:.1e} | {mismatch:.1e} |", flush=True)
 
 
@@ -102,6 +114,12 @@ def torch_radon_operators(N, Nz, geometry):
         radon = torch_radon.FanBeam(n, angles, source, detector, det_spacing=1.0, volume=volume)
     # shape of the sinogram (Nz, angles, detector)
     return radon.forward, radon.backward, lambda y: y[0]
+
+
+def torch_radon_half_operators(N, Nz, geometry):
+    """The textures only store 16 bit. Numbers above 65504 overflow, so in general the arrays have to be scaled"""
+    # 4 slices share one texture
+    return torch_radon_operators(N, Nz, geometry) if Nz % 4 == 0 else None
 
 
 def astra_operators(N, Nz, geometry):
@@ -182,20 +200,29 @@ def leap_operators(N, Nz, geometry):
 
 def benchmark_gpu(libraries):
     import torch
+    # an error instead of a full GPU
+    torch.cuda.set_per_process_memory_fraction(0.6)
     sync = torch.cuda.synchronize
     for N, Nz in SIZES:
+        if not enough_memory(N, Nz, True):
+            continue
         for geometry in ("parallel", "fan"):
             for name, operators in libraries:
-                ops = operators(N, Nz, geometry)
+                try:
+                    ops = operators(N, Nz, geometry)
+                except ImportError as e:
+                    print(f"Skip {name}: {e}", file=sys.stderr)
+                    continue
                 if ops is None:
                     continue
                 forward, backward, first_slice = ops
-                x = torch.tensor(phantom(N, Nz), device="cuda")
+                dtype = torch.float16 if operators is torch_radon_half_operators else torch.float32
+                x = torch.tensor(phantom(N, Nz), device="cuda", dtype=dtype)
                 y = forward(x)
-                err = error(first_slice(y).cpu().numpy(), N, geometry)
+                err = error(first_slice(y).float().cpu().numpy(), N, geometry)
                 # adjoint
                 torch.manual_seed(0)
-                x = torch.randn_like(x)
+                x = torch.randn((Nz, N, N), device="cuda").to(dtype)
                 y = forward(x).clone()
                 a = torch.sum(y.double() ** 2).item()
                 b = torch.sum(x.double() * backward(y)).item()
@@ -230,10 +257,22 @@ def skimage_cpu(N, geometry):
             lambda y: iradon(y.T, degrees, filter_name=None, circle=True, preserve_range=True) * (2 * N_ANGLES / np.pi))
 
 
+def scipy_cpu(N, geometry):
+    """The simplest implementation: rotate the image and sum it up. The backprojection is the same in reverse order"""
+    from scipy.ndimage import rotate
+    if geometry != "parallel":
+        return None
+    degrees = np.rad2deg(ANGLES)
+    return (lambda x: np.stack([rotate(x, -d, reshape=False, order=1).sum(axis=0) for d in degrees]),
+            lambda y: sum(rotate(np.broadcast_to(p, (N, N)), d, reshape=False, order=1) for p, d in zip(y, degrees)))
+
+
 def benchmark_cpu():
     for N, Nz in SIZES:
+        if not enough_memory(N, Nz, False):
+            continue
         for geometry in ("parallel", "fan"):
-            for name, operators in [("ASTRA (line)", astra_cpu("line")), ("scikit-image", skimage_cpu)]:
+            for name, operators in [("ASTRA (line)", astra_cpu("line")), ("scikit-image", skimage_cpu), ("SciPy", scipy_cpu)]:
                 ops = operators(N, geometry)
                 if ops is None:
                     continue
@@ -242,7 +281,7 @@ def benchmark_cpu():
                 err = error(y, N, geometry)
                 rng = np.random.default_rng(0)
                 x = rng.standard_normal((N, N), dtype=np.float32)
-                if name == "scikit-image":
+                if geometry == "parallel" and name != "ASTRA (line)":
                     x *= np.hypot(*np.meshgrid(np.arange(N) - N // 2, np.arange(N) - N // 2)) < N // 2 - 1
                 y = forward(x)
                 a, b = np.sum(y.astype(float) ** 2), np.sum(x.astype(float) * backward(y))
@@ -252,7 +291,19 @@ def benchmark_cpu():
                        minimum_time(lambda: loop(backward, y), sync, 1), err, abs(a - b) / a)
 
 
+def print_versions():
+    from importlib import metadata
+    versions = []
+    for package in ("torch_radon", "astra-toolbox", "tigre", "leapct", "scikit-image", "scipy", "torch", "numpy"):
+        try:
+            versions.append(f"{package} {metadata.version(package)}")
+        except metadata.PackageNotFoundError:
+            pass
+    print(", ".join(versions) + f". {N_ANGLES} angles\n", flush=True)
+
+
 if __name__ == "__main__":
+    print_versions()
     print("| Array | Geometry | Library | Radon | Backprojection | Error | Adjoint mismatch |")
     print("|-------|----------|---------|-------|----------------|-------|------------------|")
     if "cpu" in sys.argv:
@@ -260,5 +311,5 @@ if __name__ == "__main__":
     elif "leap" in sys.argv:
         benchmark_gpu([("LEAP", leap_operators)])
     else:
-        benchmark_gpu([("torch-radon", torch_radon_operators), ("ASTRA", astra_operators),
+        benchmark_gpu([("torch-radon", torch_radon_operators), ("torch-radon (Float16)", torch_radon_half_operators), ("ASTRA", astra_operators),
                        ("TIGRE (Siddon)", tigre_operators("Siddon")), ("TIGRE (interpolated)", tigre_operators("interpolated"))])

@@ -1,6 +1,6 @@
 # RadonKA.jl
 A simple and fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
-It offers multithreading and CUDA support, and is **faster than all other libraries we tested** for 3D arrays with parallel beams, see [Performance](#performance).
+It offers multithreading and CUDA support, and is **faster than all other libraries we tested** for 3D arrays with parallel beams in `Float32`, see [Performance](#performance).
 
 #### ⚠️ This package is still very young. I would be happy to receive any feedback or if we can improve anything, just open an issue! ⚠️
 
@@ -24,7 +24,7 @@ It offers multithreading and CUDA support, and is **faster than all other librar
 * [x] simple and extensible API
 
 # Performance
-RadonKA.jl is faster than all of these libraries for 3D arrays with parallel beams. This is the speed-up of RadonKA.jl:
+RadonKA.jl is faster than all of these libraries for 3D arrays with parallel beams and `Float32`. This is the speed-up of RadonKA.jl:
 
 | | Hardware | Radon | Backprojection |
 |:---|:---|---:|---:|
@@ -37,8 +37,8 @@ RadonKA.jl is faster than all of these libraries for 3D arrays with parallel bea
 
 Volume of size `(512, 512, 100)` with 500 angles on a NVIDIA GeForce RTX 3060 and an AMD Ryzen 9 5900X.
 Exceptions on the GPU: for a single 2D image, torch-radon and ASTRA are about as fast. For fan beams, our Radon transform is the fastest, but the backprojection 
-of torch-radon is faster (LEAP is also faster in 2D).
-See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for all results.
+of torch-radon is faster (LEAP is also faster in 2D). With half precision (`Float16`), torch-radon is up to 1.7x faster than RadonKA.jl with `Float32` for parallel beams.
+See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for all results, and the folder [`benchmark`](benchmark) to run it.
 
 # Installation
 This toolbox runs with CUDA support on Linux, Windows and MacOS!

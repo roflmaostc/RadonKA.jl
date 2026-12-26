@@ -1,39 +1,10 @@
-# Compares `radon` and `backproject` with the straightforward reference implementation in `src/reference.jl`.
-# Prints Markdown tables.
+# Compares `radon` and `backproject` with the straightforward reference implementation in `src/reference.jl` (version 0.6.3)
+# for all geometries, without absorption, with a constant and with an array.
 #
-#   julia --project -t auto benchmark/benchmark.jl         # CPU
-#   julia --project benchmark/benchmark.jl cuda            # requires CUDA.jl in the environment
-#
-# Add `quick` for smaller arrays.
+#   julia --project=benchmark -t auto benchmark/geometries.jl [cuda] [full]
 
-using RadonKA, Printf
+include("common.jl")
 
-const use_cuda = "cuda" in ARGS
-const quick = "quick" in ARGS
-
-if use_cuda
-    using CUDA
-end
-
-to_device(x) = use_cuda ? CuArray(x) : x
-synchronize() = use_cuda ? CUDA.synchronize() : nothing
-
-"""
-    minimum_time(f)
-
-Minimum time in seconds. The first call is not considered because it includes the compilation.
-"""
-function minimum_time(f)
-    call() = @elapsed (f(); synchronize())
-    call()
-    t = call()
-    for _ in 1:clamp(ceil(Int, 1 / t), 1, 20)
-        t = min(t, call())
-    end
-    return t
-end
-
-format(t) = t < 1 ? @sprintf("%.3gms", 1000 * t) : @sprintf("%.3gs", t)
 format(t_old, t_new) = "$(format(t_old)) → $(format(t_new)) ($(@sprintf("%.2g", t_old / t_new))x)"
 
 function geometries(N)
@@ -45,8 +16,8 @@ function geometries(N)
             "RadonFlexibleRectangle" => RadonFlexibleRectangle(N, -r:r, 0.5 .* (-r:r))]
 end
 
-function benchmark(N, Nz, n_angles)
-    println("\n($N, $N, $Nz), $n_angles angles, Float32, ", use_cuda ? CUDA.name(CUDA.device()) : "CPU with $(Threads.nthreads()) threads", "\n")
+function benchmark(N, Nz)
+    println("$(size_name(N, Nz)), $n_angles angles, Float32, $(device_name())\n")
     println("| Geometry | `μ` | Radon | Backprojection |")
     println("|----------|-----|-------|----------------|")
     x = to_device(rand(Float32, N, N, Nz))
@@ -67,6 +38,8 @@ function benchmark(N, Nz, n_angles)
     end
 end
 
-for (N, Nz, n_angles) in (quick ? [(256, 1, 100), (128, 32, 100)] : [(1920, 1, 500), (512, 100, 500)])
-    benchmark(N, Nz, n_angles)
+for (N, Nz) in sizes
+    enough_memory(N, Nz) && benchmark(N, Nz)
+    free_memory()
+    println()
 end

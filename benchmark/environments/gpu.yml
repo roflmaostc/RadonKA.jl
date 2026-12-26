@@ -1,0 +1,13 @@
+# torch-radon, ASTRA and TIGRE. The wheel of TIGRE depends on the version of Python
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.14
+  - pip
+  - numpy
+  - carterbox-torch-radon=4.0
+  - pip:
+      - astra-toolbox==2.6.0
+      - scikit-image==0.26.0
+      - https://github.com/CERN/TIGRE/releases/download/v3.4.0/tigre-3.4.0-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl

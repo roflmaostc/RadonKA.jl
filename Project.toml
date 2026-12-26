@@ -46,9 +46,10 @@ JLArrays = "27aeb0d3-9eb9-45fb-866b-73c2ecf80fcb"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 
 [targets]
 test = ["Test", "FiniteDifferences", "Zygote", "ChainRulesTestUtils", "JLArrays", "DifferentiationInterface", "Enzyme", "ForwardDiff", "LinearAlgebra", 
-        "Mooncake", "ReverseDiff"]
+        "Mooncake", "ReverseDiff", "TOML"]

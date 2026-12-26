@@ -1,18 +1,9 @@
 # RadonKA.jl part of the comparison with other libraries, see `comparison.py`. The arrays and geometries are the same.
 #
-#   julia --project -t auto benchmark/comparison.jl        # CPU
-#   julia --project benchmark/comparison.jl cuda           # requires CUDA.jl in the environment
+#   julia --project=benchmark -t auto benchmark/comparison.jl [cuda] [full]
 
-using RadonKA, Printf, LinearAlgebra, Random
+include("common.jl")
 
-const use_cuda = "cuda" in ARGS
-if use_cuda
-    using CUDA
-end
-to_device(x) = use_cuda ? CuArray(x) : x
-synchronize() = use_cuda ? CUDA.synchronize() : nothing
-
-const n_angles = 500
 const angles = collect(Float32, range(0, 2π, n_angles + 1)[1:end-1])
 # Gaussians: amplitude, x, y, σ. Relative to the size of the image
 const blobs = [(1.0, 0.1, 0.05, 0.05), (0.7, -0.2, 0.15, 0.03), (0.5, 0.05, -0.25, 0.08)]
@@ -37,21 +28,11 @@ function analytical(N, geometry)
     return line.(geometry.distance[1] .* sin.(γ), angles' .- γ)
 end
 
-function minimum_time(f; budget=5)
-    call() = @elapsed (f(); synchronize())
-    call()
-    times = [call()]
-    while length(times) < 3 || (sum(times) < budget && length(times) < 50)
-        push!(times, call())
-    end
-    return minimum(times)
-end
-
-format(t) = t < 1 ? @sprintf("%.1fms", 1000 * t) : @sprintf("%.2fs", t)
-
+println("$n_angles angles, Float32, $(device_name())\n")
 println("| Array | Geometry | Library | Radon | Backprojection | Error | Adjoint mismatch |")
 println("|-------|----------|---------|-------|----------------|-------|------------------|")
-for (N, Nz) in [(1920, 1), (512, 100)], (name, geometry) in ["parallel" => parallel(N), "fan" => fan(N)]
+for (N, Nz) in sizes, (name, geometry) in ["parallel" => parallel(N), "fan" => fan(N)]
+    enough_memory(N, Nz) || continue
     sinogram = Array(radon(to_device(phantom(N, Nz)), angles; geometry))[:, :, 1]
     theory = analytical(N, geometry)
     error = norm(sinogram .- theory) / norm(theory)
@@ -63,6 +44,6 @@ for (N, Nz) in [(1920, 1), (512, 100)], (name, geometry) in ["parallel" => paral
     b = sum(Float64.(x) .* backproject(y, angles; geometry))
     t_radon = minimum_time(() -> radon(x, angles; geometry))
     t_backproject = minimum_time(() -> backproject(y, angles; geometry))
-    array = Nz == 1 ? "($N, $N)" : "($N, $N, $Nz)"
-    @printf("| %s | %s | RadonKA.jl | %s | %s | %.1e | %.1e |\n", array, name, format(t_radon), format(t_backproject), error, abs(a - b) / a)
+    @printf("| %s | %s | RadonKA.jl | %s | %s | %.1e | %.1e |\n", size_name(N, Nz), name, format(t_radon), format(t_backproject), error, abs(a - b) / a)
+    free_memory()
 end
