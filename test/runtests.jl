@@ -27,6 +27,19 @@ using Zygote
         @test radon(x, [0], geometry = RadonParallelCircle(5, [+0.5001])) == [0.0;;]
     end
 
+    @testset "radon accepts array wrappers" begin
+        x = randn((8, 8, 4))
+        angles = [0, 0.3, π / 2]
+        @test radon(view(x, :, :, 2:3), angles) ≈ radon(x[:, :, 2:3], angles)
+        @test radon(view(x, :, :, 2), angles) ≈ radon(x[:, :, 2], angles)
+        @test radon(PermutedDimsArray(x, (2, 1, 3)), angles) ≈ radon(permutedims(x, (2, 1, 3)), angles)
+
+        # 2D `backproject` returns a view, chaining both operations has to work
+        sinogram = randn((7, 3))
+        @test radon(backproject(sinogram, angles), angles) ≈ radon(collect(backproject(sinogram, angles)), angles)
+        @test Zygote.gradient(s -> sum(abs2, radon(backproject(s, angles), angles)), sinogram)[1] isa AbstractMatrix{Float64}
+    end
+
     @testset "Simple backproject test" begin
         sinogram = zeros(Float32, (9, 2, 1))
 	    sinogram[5, :, 1] .= 1

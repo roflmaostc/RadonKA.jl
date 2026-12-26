@@ -185,7 +185,7 @@ function _radon(img::AbstractArray{T, 3}, angles_T::AbstractVector,
             out_height, angles, mid, radius, absorb_f, μ_array,
             ndrange=size(sinogram))
     KernelAbstractions.synchronize(backend)    
-    return sinogram::typeof(img)
+    return sinogram
 end
 
 @inline inside_circ(ii, jj, mid, radius) = (ii - mid)^2 + (jj - mid)^2 ≤ radius ^2 
