@@ -11,16 +11,30 @@ function backproject_filtered(sinogram::AbstractArray{<:Integer}, θs::AbstractV
 end
 
 """
-    backproject_filtered(sinogram, θs; 
-                            geometry, μ, filter)
+    backproject_filtered(sinogram, θs; <kwargs>)
 
-Reconstruct the image from the `sinogram` using the filtered backprojection algorithm.
+Reconstruct the image from the `sinogram` using the filtered backprojection algorithm. The result is not normalized, so it is only correct up to a constant factor.
 
-* `filter=nothing`: The filter to be applied in Fourier space. If `nothing`, a ramp filter is used. `filter` should be a 1D array of the same length as the sinogram.
+The filter assumes parallel rays with equal distances, there are no additional weights for fan and cone beams.
 
-The filter assumes parallel rays, there are no additional weights for fan beams.
+See also [`backproject`](@ref) and [`radon`](@ref).
 
-See [`radon`](@ref) for the explanation of the keyword arguments
+# Keywords
+* `filter=nothing`: The filter to be applied in Fourier space. If `nothing`, a ramp filter is used. `filter` should be a 1D array with the length `n = size(sinogram, 1)`,
+  the zero frequency is at the index `n ÷ 2 + 1`.
+* `geometry` and `μ`: the same as for [`backproject`](@ref).
+
+# Example
+```jldoctest
+julia> angles = range(0, π, 101)[1:100];
+
+julia> x = zeros(20, 20); x[8, 12] = 1;
+
+julia> reconstruction = backproject_filtered(radon(x, angles), angles);
+
+julia> argmax(reconstruction)
+CartesianIndex(8, 12)
+```
 """
 function backproject_filtered(sinogram::AbstractArray{T}, θs::AbstractVector;
         geometry=RadonParallelCircle(size(sinogram,1) + 1,-(size(sinogram,1))÷2:(size(sinogram,1))÷2), μ=nothing,

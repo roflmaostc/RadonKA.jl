@@ -1,14 +1,34 @@
 # Benchmark
-All benchmarks were done with an AMD Ryzen 9 5900X (24 threads) and a NVIDIA GeForce RTX 3060 on Ubuntu, with `Float32` and 500 angles.
-RadonKA.jl was used with Julia 1.13.5 and CUDA.jl 6.6.
+![Time of the Radon transform and the backprojection of a 3D volume with RadonKA.jl, torch-radon, ASTRA, TIGRE and LEAP](assets/bench_gpu.svg)
 
-* 2D: image of size `(1920, 1920)`
-* 3D: volume of size `(512, 512, 100)`
+* **Parallel beams:** RadonKA.jl is about 2 times faster than torch-radon and ASTRA.
+* **Fan and cone beams:** the Radon transform is the fastest one, except for a cone beam with a `(256, 256, 256)` volume. There, ASTRA and TIGRE are up to 5 % faster. The backprojection of torch-radon is faster, and for cone beams also the one of ASTRA and TIGRE.
+  They are approximations and not the exact adjoint. Among the exact ones, RadonKA.jl is the fastest.
+* **Half precision:** torch-radon with `Float16` is faster than RadonKA.jl with `Float32`, see [below](#Half-precision).
+* **CPU:** RadonKA.jl is more than 100 times faster than ASTRA, scikit-image and SciPy for 3D volumes. They only use a single thread, but it is also faster with one thread.
+
+All benchmarks were done with an AMD Ryzen 9 5900X (24 threads) and a NVIDIA GeForce RTX 3060 on Ubuntu, with `Float32` and 500 angles.
+RadonKA.jl was used with Julia 1.13.5 and CUDA.jl 6.6. The 2D image has the size `(1920, 1920)` and the 3D volume the size `(512, 512, 100)`.
+
+
+## Performance tips
+RadonKA.jl selects one of several methods, depending on the backend, the geometry, `μ` and the number of rays.
+* Use `Float32`, and start Julia with several threads if you use the CPU.
+* One 3D array is much faster than a loop over 2D arrays.
+* Specify equally spaced rays if possible. The backprojection on a GPU is about twice as fast as for other rays.
+* The same applies to the detector of `RadonFlexibleCone`: `z` should be an equally spaced row vector, and the height a vector.
+* A constant `μ` is much faster than an array, especially for `backproject` on a GPU.
+* The first call on a GPU compiles the kernels, which takes a few seconds.
+
 
 ## Comparison with other libraries
 All libraries calculate the same problem: the full quadratic image and as many parallel rays as pixels along one side.
-For the fan beam, the source has a distance of `2N` to the center and the detector has `2N` pixels.
 The sinograms agree with the analytical solution of a smooth phantom, the relative error of all GPU libraries is about 0.1 %.
+The input and the result stay on the GPU, so no transfers are included.
+
+The *adjoint mismatch* is the relative difference between ``\langle A x, A x \rangle`` and ``\langle x, B A x \rangle`` for normally distributed ``x``.
+It is 0 if the backprojection ``B`` is the exact adjoint of the Radon transform ``A``, which matters for gradient based optimization.
+torch-radon and ASTRA interpolate the sinogram during the backprojection, which is only an approximation of the adjoint.
 
 ### GPU, parallel beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D | Adjoint mismatch 2D |
@@ -28,13 +48,10 @@ The sinograms agree with the analytical solution of a smooth phantom, the relati
 | ASTRA 2.6 | 19.2 ms | 119.7 ms | 201.2 ms | 922.7 ms | 12 % |
 | LEAP 1.26 | 79.8 ms | 65.6 ms | 449.4 ms | 462.8 ms | < 0.01 % |
 
-The input and the result stay on the GPU, so no transfers are included.
-The *adjoint mismatch* is the relative difference between ``\langle A x, A x \rangle`` and ``\langle x, B A x \rangle`` for normally distributed ``x``.
-It is 0 if the backprojection ``B`` is the exact adjoint of the Radon transform ``A``, which matters for gradient based optimization.
-torch-radon and ASTRA interpolate the sinogram during the backprojection, which is only an approximation of the adjoint.
-If this is acceptable, torch-radon is the fastest choice for the backprojection of fan beams, and for all cases if half precision is sufficient (see below).
-
+The source has a distance of `2N` to the center and the detector has `2N` pixels.
 The fan beam of ASTRA is only available in 2D, so the slices are processed in a loop. TIGRE offers cone beams instead of a stack of fan beams.
+
+If an approximate adjoint is acceptable, torch-radon is the fastest choice for the backprojection of fan beams.
 
 ### GPU, cone beam
 A point source with the distance `2N` to the center, and a flat detector with the distance `N` and `(2N, 2Nz)` pixels.
@@ -58,6 +75,17 @@ solution (error 0.2 %) than cubic voxels (RadonKA.jl and TIGRE with Siddon, 2.1 
 RadonKA.jl needs 0.28 s and 1.6 s with a constant absorption `μ`, and 1.7 s for the backprojection of arbitrary rays (volume of size `(512, 512, 100)`). 
 On the CPU, `radon` takes 4.7 s and `backproject` 4.4 s.
 
+### Half precision
+torch-radon can also store the arrays with 16 bit (`Float16`). RadonKA.jl was measured with `Float32`. For the 3D volume:
+
+| | Radon, parallel | Backprojection, parallel | Radon, fan | Backprojection, fan |
+|:---|---:|---:|---:|---:|
+| RadonKA.jl, `Float32` | 28.6 ms | 33.5 ms | 46.9 ms | 92.7 ms |
+| torch-radon 4.0, `Float32` | 62.2 ms | 63.2 ms | 96.6 ms | 65.6 ms |
+| torch-radon 4.0, `Float16` | **21.1 ms** | **20.9 ms** | **26.2 ms** | **28.4 ms** |
+
+The additional relative error is only about 0.03 %, but values above 65504 overflow. The arrays have to be scaled, and the number of slices has to be a multiple of 4.
+
 ### CPU, parallel beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D |
 |:---|---:|---:|---:|---:|
@@ -76,32 +104,12 @@ On the CPU, `radon` takes 4.7 s and `backproject` 4.4 s.
 
 ASTRA, scikit-image and SciPy use a single thread and are called for each slice. SciPy rotates the image with `scipy.ndimage.rotate`.
 
-### Half precision
-torch-radon can also store the arrays with 16 bit (`Float16`). RadonKA.jl was measured with `Float32`. For the 3D volume:
-
-| | Radon, parallel | Backprojection, parallel | Radon, fan | Backprojection, fan |
-|:---|---:|---:|---:|---:|
-| RadonKA.jl, `Float32` | 28.6 ms | 33.5 ms | 46.9 ms | 92.7 ms |
-| torch-radon 4.0, `Float32` | 62.2 ms | 63.2 ms | 96.6 ms | 65.6 ms |
-| torch-radon 4.0, `Float16` | **21.1 ms** | **20.9 ms** | **26.2 ms** | **28.4 ms** |
-
-The additional relative error is only about 0.03 %, but values above 65504 overflow. The arrays have to be scaled, and the number of slices has to be a multiple of 4.
-
-### Reproduce the results
-Everything is in the folder [`benchmark`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark). It installs all libraries in separate environments:
-```bash
-cd benchmark
-./run.sh setup julia cpu gpu leap tvam
-./run.sh            # small arrays, to try it
-./run.sh full       # the arrays of this page
-```
-For Matlab there is [`comparison.m`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.m).
 Matlab R2023a (measured in 2024) needs 0.39 s and 0.37 s in 2D, and 9.0 s and 3.2 s in 3D on the same CPU.
 
+
 ## Geometries and absorption
-Comparison of the implementation of version 0.6.3 (left) with the current one (right) for the 3D volume. Both evaluate the same operator.
+Comparison of the implementation of version 0.6.3 (left) with the current one (right) for the 3D volume. Both evaluate the same operator, so the speed-up is only due to the [implementation](developer/findings.md).
 The rectangular geometries did not exist before. *Vial* are parallel rays which are refracted at a [glass vial](geometries.md#Refraction-at-a-glass-vial), so they cross each other.
-It was created with [`geometries.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/geometries.jl).
 
 ### GPU
 | Geometry | `μ` | Radon | Backprojection |
@@ -141,6 +149,7 @@ It was created with [`geometries.jl`](https://github.com/roflmaostc/RadonKA.jl/t
 | `RadonFlexibleRectangle` | constant | 528.8 ms | 640.0 ms |
 | `RadonFlexibleRectangle` | array | 2.24 s | 3.30 s |
 
+
 ## Tomographic printing
 Comparison with [Dr.TVAM](https://github.com/rgl-epfl/drtvam) 0.9, a differentiable renderer for tomographic volumetric printing.
 Printing is the backprojection of patterns with absorption, and its adjoint is required for the optimization of the patterns.
@@ -156,20 +165,20 @@ The dose of both programs differs by 0.06 % (index matched) and 0.26 % (vial).
 Dr.TVAM can also simulate scattering, reflections and vials with other shapes, which is not possible with RadonKA.jl.
 See [Refraction at a glass vial](geometries.md#Refraction-at-a-glass-vial) for the geometry.
 
-## What limits the performance?
-Measured on the RTX 3060:
-* **Not the bandwidth of the memory:** the image is processed in blocks which fit into the caches. The memory of the GPU is only busy for 21 % (`radon`) and 10 % (`backproject`) 
-  of the time, and the time per pixel is the same for small and large images.
-* **Not Julia or KernelAbstractions.jl:** the same kernel written with CUDA.jl only is equally fast.
-* **The number of instructions and the L1 cache:** `radon` calculates about 600 billion ray-pixel intersections per second, at the power limit of the GPU.
-  Approximations can be faster, for example interpolation (see the fan beams above) or half precision.
-* **Memory size:** a volume of size `(512, 512, 512)` and its sinogram with 500 angles need 1 GB. Larger volumes can be processed in parts along `z` (not with cone beams), see the [tutorial](tutorial.md).
 
-## Performance tips
-RadonKA.jl selects one of several methods, depending on the backend, the geometry, `μ` and the number of rays.
-All functions are type stable, and the first call on a GPU compiles the kernels, which takes a few seconds.
-* Use `Float32`, and start Julia with several threads if you use the CPU.
-* One 3D array is much faster than a loop over 2D arrays.
-* Specify equally spaced rays if possible. The backprojection on a GPU is about twice as fast as for other rays.
-* The same applies to the detector of `RadonFlexibleCone`: `z` should be an equally spaced row vector, and the height a vector.
-* A constant `μ` is much faster than an array, especially for `backproject` on a GPU.
+## What limits the performance?
+On a GPU, the number of instructions and the power, not the memory and not Julia. See [What we learned](developer/findings.md#What-limits-the-performance?) for the measurements, 
+and for everything else we found out during the optimization.
+
+
+## Reproduce the results
+Everything is in the folder [`benchmark`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark). It installs all libraries in separate environments:
+```bash
+cd benchmark
+./run.sh setup julia cpu gpu leap tvam
+./run.sh            # small arrays, to try it
+./run.sh full       # the arrays of this page
+```
+The comparison of the geometries was created with [`geometries.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/geometries.jl), and 
+for Matlab there is [`comparison.m`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/comparison.m).
+[`plots.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/plots.jl) creates the figures from the tables of this documentation.

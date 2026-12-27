@@ -41,6 +41,7 @@ The small arrays are good to check that everything works, but the differences be
 | `geometries.jl` | all geometries and types of absorption, compared to the implementation of version 0.6.3 |
 | `features.jl` | in-place versions, gradients, and how busy the memory of the GPU is |
 | `comparison.m` | Matlab, has to be started manually |
+| `plots.jl` | creates the figures `docs/src/assets/bench_*.svg` from the tables in the documentation |
 | `common.jl` | sizes, timing and memory checks for the Julia scripts |
 | `environments/` | versions of the Python libraries |
 

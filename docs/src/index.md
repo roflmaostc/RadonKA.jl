@@ -1,72 +1,58 @@
 # RadonKA.jl
-A simple and fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
-
 ```@raw html
-<a  href="assets/logo.png"><img src="assets/logo.png"  width="200"></a>
+<a  href="assets/logo.png"><img src="assets/logo.png"  width="150" alt="Logo of RadonKA.jl"></a>
 ```
 
-[![Build Status](https://github.com/roflmaostc/RadonKA.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/roflmaostc/RadonKA.jl/actions/workflows/CI.yml?query=branch%3Amain)
-[![Coverage](https://codecov.io/gh/roflmaostc/RadonKA.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/roflmaostc/RadonKA.jl) [![Documentation for stable version](https://img.shields.io/badge/docs-stable-blue.svg)](https://roflmaostc.github.io/RadonKA.jl/stable) [![Documentation for development version](https://img.shields.io/badge/docs-main-blue.svg)](https://roflmaostc.github.io/RadonKA.jl/dev)
+A simple and fast Radon and adjoint Radon (backproject) transform for CPUs and GPUs, based on 
+[KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
+The rays can be parallel, a fan or cone beam, or completely arbitrary, and they can be attenuated by absorption.
 
+```julia
+using RadonKA
 
-# Quick Overview
-* [x] 2D and 3D arrays
-* [x] parallel rays (`?RadonParallelCircle`)
-* [x] arbitrary rays where the start and end point can be specified, e.g. fan beams (`?RadonFlexibleCircle`)
-* [x] cone beams and arbitrary rays in 3D, specified by 2D start and end points (`?RadonFlexibleCone`)
-* [x] full images of any size, not only the part within a circle (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
-* [x] attenuated `radon` and `backproject`, see the parameter `μ` and this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
-* [x] different weights for each ray
-* [x] runs on CPUs and GPUs, based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
-* [x] `radon` and `backproject` are exact adjoints and support automatic differentiation with Zygote, Enzyme, Mooncake, ForwardDiff, ReverseDiff and [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), see the [tutorial](tutorial.md#Automatic-differentiation)
-* [x] in-place versions `radon!` and `backproject!`
-* [x] high performance, see the [benchmark](benchmark.md)
-* [x] simple and extensible API
+sinogram = radon(img, angles)
+img_backproject = backproject(sinogram, angles)
+img_filtered = backproject_filtered(sinogram, angles)
+```
+![Image, sinogram, backprojection and filtered backprojection](assets/home_overview.png)
 
-# Installation
+From left to right: `img`, `sinogram`, `img_backproject` and `img_filtered`.
+
+## Installation
 Requires at least Julia 1.10. For NVIDIA GPUs, additionally install [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl).
 ```julia
 julia> ]add RadonKA
 ```
 
-# Simple use
-```julia
-using RadonKA, ImageShow, ImageIO, TestImages
+## Where to start?
+* [Quick start](quickstart.md): the most important functions with images
+* [Tutorial](tutorial.md) and [Geometries, Weights and Absorption](geometries.md): all features in detail
+* [Notebooks](notebooks.md): interactive examples with Pluto.jl
+* [Benchmark](benchmark.md): comparison with ASTRA, torch-radon, TIGRE and others
+* [Developer guide](developer/overview.md): how the package works inside, and how to change it
+* [Function Docstrings](functions.md)
 
-img = Float32.(testimage("resolution_test_512"))
-angles = range(0f0, 2f0π, 500)[begin:end-1]
+## Features
 
-# 0.015926 seconds
-@time sinogram = radon(img, angles);
-# 0.017100 seconds
-@time img_backproject = backproject(sinogram, angles);
+| | |
+|:---|:---|
+| Arrays | 2D and 3D, real, complex and integer, on the CPU (multithreaded) or on the GPU |
+| Parallel rays | [`RadonParallelCircle`](@ref) (default), [`RadonParallelRectangle`](@ref) for full images of any size |
+| Fan beams and arbitrary rays in 2D | [`RadonFlexibleCircle`](@ref), [`RadonFlexibleRectangle`](@ref) |
+| Cone beams and arbitrary rays in 3D | [`RadonFlexibleCone`](@ref) |
+| Attenuated Radon transform | constant or spatially varying [absorption](geometries.md#Absorption) `μ`, see this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) |
+| Weights | one for each ray, see [Weights](geometries.md#Weights) |
+| Adjoint | `backproject` is the exact adjoint of `radon` |
+| Automatic differentiation | Zygote, Enzyme, Mooncake, ForwardDiff and ReverseDiff, see the [tutorial](tutorial.md#Automatic-differentiation) |
+| No allocation of the result | [`radon!`](@ref) and [`backproject!`](@ref) |
 
-simshow(sinogram)
-simshow(img_backproject)
+Only `CPU()` and `CUDABackend()` are tested, but the other backends of KernelAbstractions.jl should work too.
 
-using CUDA
-img_c = CuArray(img)
-# 0.000568 seconds
-CUDA.@time sinogram_c = radon(img_c, angles);
-# 0.001142 seconds
-CUDA.@time backproject(sinogram_c, angles);
-```
-
-```@raw html
-<a  href="assets/sinogram.png"><img src="assets/sinogram.png"  width="300"></a>
-<a  href="assets/radonka_backproject.png"><img src="assets/radonka_backproject.png"  width="308"></a>
-```
-
-# Examples
-See either the [documentation](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial).
-Otherwise, this [example](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/0_example_radon_backproject.jl) shows the main features, including CUDA support.
-There is one tutorial about [Gradient Descent optimization](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/2_CT_with_optimizer.jl).
-Another one covers how the Radon transform is used in [Volumetric Additive Manufacturing](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/4_Tomographic_Volumetric_Additive_Manufacturing_with_Refraction.jl).
-
-# Development
+## Development
 File an [issue](https://github.com/roflmaostc/RadonKA.jl/issues) on [GitHub](https://github.com/roflmaostc/RadonKA.jl) if you encounter any problems.
+See [Contributing](developer/contributing.md) if you want to change something.
 
-# Citation
+## Citation
 This package was created as part of scientific work. Please consider citing it :)
 ```bibtex
 @article{Wechsler:24,

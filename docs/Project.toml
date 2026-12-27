@@ -1,7 +1,13 @@
 [deps]
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 DocumenterCitations = "daee34ce-89f3-4625-b898-19384cb65244"
+ImageIO = "82e4d734-157c-48bb-816b-45c225c6df19"
+ImageShow = "4e3cecfd-b093-5904-9786-8bbb286a6a31"
 RadonKA = "86de8297-835b-47df-b249-c04e8db91db5"
+TestImages = "5e47fb64-e119-507b-a336-dd2b206d9990"
 
 [sources]
 RadonKA = {path = ".."}
+
+[compat]
+ImageIO = "0.6"

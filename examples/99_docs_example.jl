@@ -1,6 +1,10 @@
 ### A Pluto.jl notebook ###
 # v1.1.2
 
+#> [frontmatter]
+#> title = "Images of the tutorial"
+#> description = "Creates the images and measures the times of the tutorial"
+
 using Markdown
 using InteractiveUtils
 
@@ -13,7 +17,10 @@ begin
 end
 
 # ╔═╡ 9054a2a8-0998-4e3d-a796-aeac419d072e
-using RadonKA, ImageShow, ImageIO, TestImages, Zygote
+using RadonKA, ImageShow, ImageIO, TestImages, Zygote, PlutoUI
+
+# ╔═╡ 6822a6b2-4735-4f1c-a7a1-149075139237
+TableOfContents()
 
 # ╔═╡ 25a6820f-9eb0-42b7-97e8-9561c0465cd5
 using CUDA
@@ -34,16 +41,16 @@ angles = range(0f0, 2f0π, 500)[begin:end-1]
 simshow(sinogram)
 
 # ╔═╡ 451af1b2-c840-4ae8-935f-eb7965e7104b
-@time backproject = RadonKA.backproject(sinogram, angles);
+@time img_backproject = backproject(sinogram, angles);
 
 # ╔═╡ 42c42599-96b4-4a69-bbbd-5602cca700f4
-[simshow(img) simshow(backproject)]
+[simshow(img) simshow(img_backproject)]
 
 # ╔═╡ ebd1170c-84ea-420d-a2e1-9afe0acb637b
-@time filtered_backproject = RadonKA.backproject_filtered(sinogram, angles);
+@time img_filtered = backproject_filtered(sinogram, angles);
 
 # ╔═╡ 00756bf0-e309-4991-84a8-4afed5cdfa93
-simshow(filtered_backproject)
+simshow(img_filtered)
 
 # ╔═╡ e0dd78cb-b577-4cc3-b11a-0c44459f7eb9
 md"# Rectangular images"
@@ -68,7 +75,7 @@ loss(x, sinogram, angles) = sum(abs2, radon(x, angles) .- sinogram)
 
 # ╔═╡ 9db5970b-f114-45b3-b8e2-61820d91c48e
 function reconstruct(sinogram, angles; iterations=100, step=2f-6)
-	x = zero(RadonKA.backproject(sinogram, angles))
+	x = zero(backproject(sinogram, angles))
 	for _ in 1:iterations
 		x .-= step .* DI.gradient(loss, DI.AutoZygote(), x, DI.Constant(sinogram), DI.Constant(angles))
 	end
@@ -79,39 +86,50 @@ end
 simshow(reconstruct(sinogram, angles))
 
 # ╔═╡ 27832381-d7fb-478a-bae8-3b7917b2f849
-md"# CUDA and 3D arrays"
+md"# 3D arrays and CUDA
+The cells with CUDA only run if there is a GPU."
 
 # ╔═╡ a439bca4-a807-4fde-a5fd-86e6ef4fb6ea
-img_c = CuArray(img);
+has_GPU = CUDA.functional()
 
 # ╔═╡ 32d23869-db0a-494e-978d-7d781f57c6e8
-angles_c = CuArray(angles);
-
-# ╔═╡ da0213e7-0df2-4d07-8eaa-e08001d47f22
-CUDA.@time CUDA.@sync sinogram_c = radon(img_c, angles_c);
+if has_GPU
+	img_c = CuArray(img)
+	radon(img_c, angles)
+	CUDA.@time radon(img_c, angles)
+end;
 
 # ╔═╡ fddabb94-810e-4540-ace5-8a1da4937d5f
 volume = randn(Float32,(512, 512, 512));
-
-# ╔═╡ 92d1c2c5-d6a6-4430-a8f8-6a3bd4369f77
-volume_c = CuArray(randn(Float32,(512, 512, 512)));
 
 # ╔═╡ 0f6068c5-8e28-4a40-99e2-0899ae42d333
 @time radon(volume, angles);
 
 # ╔═╡ e4a33a2e-cfce-493a-a74a-61a1105369c4
-CUDA.@time CUDA.@sync radon(volume_c, angles_c);
+if has_GPU
+	volume_c = CuArray(volume)
+	radon(volume_c, angles)
+	CUDA.@time radon(volume_c, angles)
+end;
 
 # ╔═╡ f45cadf3-005e-4b7a-997a-4d4ef638b698
 md"# In-place version"
 
-# ╔═╡ cecb676a-c6c4-4c23-9adb-d363986f0fa8
-sinogram_volume = similar(volume_c, (511, length(angles), size(volume_c, 3)));
-
 # ╔═╡ a636865f-3304-4bab-8515-7cafa6f8955c
-CUDA.@time CUDA.@sync radon!(sinogram_volume, volume_c, angles_c);
+if has_GPU
+	sinogram_volume = similar(volume_c, (511, length(angles), size(volume_c, 3)))
+	radon!(sinogram_volume, volume_c, angles)
+	CUDA.@time radon!(sinogram_volume, volume_c, angles)
+end;
+
+# ╔═╡ 15c1d2df-a996-4aef-812d-0ea67ff12229
+md"# Images and times of the tutorial
+This notebook creates the images and measures the times of the [tutorial](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial/). It's mainly for developers. The 3D arrays need around 1 GB of memory.
+"
 
 # ╔═╡ Cell order:
+# ╟─15c1d2df-a996-4aef-812d-0ea67ff12229
+# ╟─6822a6b2-4735-4f1c-a7a1-149075139237
 # ╠═985b045c-91f0-11ee-1053-79ebc2227cf8
 # ╠═9054a2a8-0998-4e3d-a796-aeac419d072e
 # ╠═dcb889cb-72ae-473c-a7f5-9d803b3a4811
@@ -134,11 +152,8 @@ CUDA.@time CUDA.@sync radon!(sinogram_volume, volume_c, angles_c);
 # ╠═25a6820f-9eb0-42b7-97e8-9561c0465cd5
 # ╠═a439bca4-a807-4fde-a5fd-86e6ef4fb6ea
 # ╠═32d23869-db0a-494e-978d-7d781f57c6e8
-# ╠═da0213e7-0df2-4d07-8eaa-e08001d47f22
 # ╠═fddabb94-810e-4540-ace5-8a1da4937d5f
-# ╠═92d1c2c5-d6a6-4430-a8f8-6a3bd4369f77
 # ╠═0f6068c5-8e28-4a40-99e2-0899ae42d333
 # ╠═e4a33a2e-cfce-493a-a74a-61a1105369c4
 # ╟─f45cadf3-005e-4b7a-997a-4d4ef638b698
-# ╠═cecb676a-c6c4-4c23-9adb-d363986f0fa8
 # ╠═a636865f-3304-4bab-8515-7cafa6f8955c

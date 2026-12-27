@@ -1,19 +1,27 @@
 # Geometries, Weights and Absorption
 
-RadonKA.jl offers four geometries where the rays stay within a slice of a 3D array:
+A geometry defines the path of the rays. These images show some rays for a single angle:
 
-|                | circle within a quadratic image | full image of any size           |
-|----------------|---------------------------------|----------------------------------|
-| parallel rays  | [`RadonParallelCircle`](@ref)   | [`RadonParallelRectangle`](@ref) |
-| arbitrary rays | [`RadonFlexibleCircle`](@ref)   | [`RadonFlexibleRectangle`](@ref) |
+![Path of the rays for all geometries](assets/notebook_geometries.png)
 
-For rays which pass several slices, there is [`RadonFlexibleCone`](@ref), e.g. for cone beams.
+| Geometry | Rays | Image | Typical example |
+|:---|:---|:---|:---|
+| [`RadonParallelCircle`](@ref) | parallel | circle within a quadratic image | parallel beam, this is the default |
+| [`RadonFlexibleCircle`](@ref) | arbitrary | circle within a quadratic image | rays which are [refracted at a vial](#Refraction-at-a-glass-vial) |
+| [`RadonParallelRectangle`](@ref) | parallel | full image of any size | parallel beam, if the corners of the image matter |
+| [`RadonFlexibleRectangle`](@ref) | arbitrary | full image of any size | fan beam with a point source and a detector |
+| [`RadonFlexibleCone`](@ref) | arbitrary, in 3D | full volume of any size | cone beam with a point source and a detector |
 
-`RadonParallelCircle` is the default. All geometries work on CPUs and GPUs, and with `radon`, `backproject`,
-`backproject_filtered`, weights, absorption and automatic differentiation.
+With the first four geometries, each ray stays within a slice of a 3D array. All slices are independent of each other.
+With `RadonFlexibleCone`, the rays can pass several slices.
+
+All geometries work on CPUs and GPUs, and with `radon`, `backproject`, `backproject_filtered`, [weights](#Weights), [absorption](#Absorption) and automatic differentiation.
+
+!!! tip
+    If the rays are parallel and equally spaced, use one of the parallel geometries with a range for the positions. This is the fastest method, see the [benchmark](benchmark.md).
 
 The following examples backproject some rays from the angle 0, so the images show the path of the rays.
-There is also a [Pluto notebook](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples/1_documentation_different_geometries.jl).
+You can also change them in a [Pluto notebook](notebooks.md#Geometries,-weights-and-absorption).
 
 ```julia
 using RadonKA, ImageShow, ImageIO
@@ -108,7 +116,7 @@ simshow(projection_vial)
 The rays cross each other, but this does not affect the performance.
 For a real print, use about one ray per pixel (or more if only a few angles are used) and the absorption `μ` of the resin, see [below](#Absorption).
 The absorbed dose is `μ .* backproject(patterns, angles; geometry, μ)`.
-There is a [Pluto notebook](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples/4_Tomographic_Volumetric_Additive_Manufacturing_with_Refraction.jl) which optimizes the patterns.
+There is a [Pluto notebook](notebooks.md#Tomographic-Volumetric-Additive-Manufacturing) which optimizes the patterns.
 
 
 ## `RadonParallelRectangle`
@@ -216,9 +224,9 @@ simshow(projection_exp)
 If the absorption depends on the position, `μ` is an array with the same size as the image.
 
 ```julia
-using IndexFunArrays
-
-μ = 0.5 .* box((N, N), (2, 50))
+# a small box in the center
+μ = zeros(N, N)
+μ[100:101, 76:125] .= 0.5
 
 simshow(μ)
 ```

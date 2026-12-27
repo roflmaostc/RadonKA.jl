@@ -1,6 +1,10 @@
 ### A Pluto.jl notebook ###
 # v1.1.2
 
+#> [frontmatter]
+#> title = "Tomographic Volumetric Additive Manufacturing"
+#> description = "Optimize the light patterns of a 3D printer, including the refraction at the glass vial"
+
 using Markdown
 using InteractiveUtils
 
@@ -45,13 +49,16 @@ end
 md"""# CUDA is functional: $(CUDA.functional() ? "yes" : "no")"""
 
 # ╔═╡ 980e9656-202d-4a47-837f-b2197fe5d3b4
-md"# Load JOSS logo as target"
+md"# Load the JOSS logo as target"
 
 # ╔═╡ f0d86933-5eab-4d86-8909-c51ab9ca99d9
-background = select_region(ImageShow.Gray.(load(download("https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/JOSS.png/500px-JOSS.png"))) .< 0.001, new_size=(660,660));
+joss = ImageShow.Gray.(load(download("https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/JOSS.png/500px-JOSS.png")));
 
 # ╔═╡ 36eab63f-5643-4b43-8e12-0f7d971c1040
-img = select_region(.-ImageShow.Gray.(load(download("https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/JOSS.png/500px-JOSS.png"))), new_size=(660,660));
+begin
+	background = select_region(joss .< 0.001, new_size=(660, 660))
+	img = select_region(.-joss, new_size=(660, 660))
+end;
 
 # ╔═╡ fc049fbc-4ae7-4256-b39f-27fdff98d45a
 target = togoc(Float32.((img .- background) .> 0.1));
@@ -60,9 +67,9 @@ target = togoc(Float32.((img .- background) .> 0.1));
 simshow(Array(target))
 
 # ╔═╡ 066664f7-9ae5-4a4d-b541-663067cea361
-md"# Specify Angles and ray endpoints
+md"# Specify angles and the path of the rays
 
-We consider that we have a vial with outer radius 7mm and a inner radius of 6.5mm. The vial has a refractive index of 1.5 whereas the resin has one of 1.48.
+We consider that we have a vial with outer radius 7mm and an inner radius of 6.5mm. The vial has a refractive index of 1.5 whereas the resin has one of 1.48.
 
 The full derivation of `distort_rays_vial` is linked in this [PDF](https://github.com/roflmaostc/RadonKA.jl/blob/main/docs/src/angle_derivation/refraction_inside_vial_resin.tex).
 "
@@ -73,13 +80,8 @@ angles = togoc(range(0, 2f0 * π, 400));
 # ╔═╡ 5aa03590-c552-410e-93aa-1e47dabd2f9e
 N_s = size(target,1) - 1
 
-# ╔═╡ 9d582f0d-7da4-41db-9369-fef7a6dbe590
-range(-N_s/2 - 1, N_s / 2 - 1, N_s)
-
 # ╔═╡ 6b91d2bd-1170-4ce5-bb20-10d69f8cd6d7
-md"
-The `ray_startpoints` and `ray_endpoints` indicate each the beginning and end position of the ray.
-"
+md"`ray_startpoints` and `ray_endpoints` are the positions where each ray enters and leaves the resin."
 
 # ╔═╡ 8f212882-5a4f-4915-a01a-9c7f342ea1ef
 Rvial = 7f-3
@@ -140,29 +142,20 @@ ray_points = distort_rays_vial.(range(-N_s/2f0 + 1f0, N_s / 2f0 - 1f0, N_s),
 ray_startpoints, ray_endpoints = map(first, ray_points), map(x->x[2], ray_points)
 
 # ╔═╡ 4cdc5592-3b92-4e98-8718-d77dd939ebf1
-md"## Ray distribution inside vial"
-
-# ╔═╡ 494c5b20-0af2-4903-959c-812459877c31
-kk = 1
+md"## Ray distribution inside the vial"
 
 # ╔═╡ dc22dead-1b83-4787-a147-9811136af085
-begin
-	sinogram = zeros((length(ray_startpoints), kk))
-	sinogram[1:1:end,:] .= 1
-end;
-
-# ╔═╡ e10549a7-0f31-48fa-8d38-820907d8554e
-Revise.errors()
+sinogram = ones(length(ray_startpoints), 1);
 
 # ╔═╡ e83be634-dde4-4ed4-9226-2ba895a84d15
-geometry = RadonKA.RadonFlexibleCircle(size(target, 1), ray_startpoints, ray_endpoints)
+geometry = RadonFlexibleCircle(size(target, 1), ray_startpoints, ray_endpoints)
 
 # ╔═╡ 85b6e54c-3256-4ba8-9889-56be82de0203
-simshow(Array(backproject(togoc(sinogram), togoc(range(0, 2π, kk + 1)[1:end-1]); geometry, μ=0.01)), γ=0.6)
+simshow(Array(backproject(togoc(sinogram), togoc([0.0]); geometry, μ=0.01)), γ=0.6)
 
 # ╔═╡ 5d55464f-c7d9-4e45-a1e7-907c2137be95
-md"# Define Optimization algorithm
-See this paper: 
+md"# Define the optimization algorithms
+Both are based on this paper: 
 [*Charles M. Rackson, Kyle M. Champley, Joseph T. Toombs, Erika J. Fong, Vishal Bansal, Hayden K. Taylor, Maxim Shusteff, Robert R. McLeod, Object-space optimization of tomographic reconstructions for additive manufacturing*](https://www.sciencedirect.com/science/article/abs/pii/S2214860421005212)
 "
 
@@ -172,7 +165,6 @@ function make_fg!(fwd_operator, target, threshold)
 	isobject = target .== 1
 	notobject = target .== 0
 	f = let fwd_operator=fwd_operator
-		# apply sqrt for anscombe
 		f(x) = begin
 			fwd = fwd_operator(x)
 			return (sum(abs2, max.(0, fwd[notobject] .- threshold[1])) +
@@ -258,7 +250,7 @@ end;
 							geometry)
 
 # ╔═╡ ec528b63-95eb-430b-b683-04e207dd61f0
-simshow((Array(printed) .> 0.7) .- 0 .* Array(target), cmap=:turbo)
+simshow(Float32.(Array(printed) .> 0.7), cmap=:turbo)
 
 # ╔═╡ 43e4b941-b838-483d-9a8f-8897720f8b90
 simshow(Array(printed), cmap=:turbo)
@@ -266,17 +258,8 @@ simshow(Array(printed), cmap=:turbo)
 # ╔═╡ 45884ebb-a02d-446a-a7ca-05b8b4abc244
 simshow(Array(fwd(res.minimizer)), cmap=:turbo)
 
-# ╔═╡ 7c998816-b4de-4dbf-977b-bdab9355be79
-simshow(Array(backproject(patterns[:, 96:96], togoc(angles[96:96]); μ=1/350f0, geometry)), cmap=:turbo)
-
-# ╔═╡ 28d8c378-b818-4d61-b9d4-a06ad7cc21e3
-simshow(Array(backproject(patterns[:, 306:306], togoc(angles[306:306]); μ=1/350f0, geometry)), cmap=:turbo)
-
-# ╔═╡ beb61bb1-3f7c-4301-92ca-5418bc0445cf
-simshow(Array(backproject(patterns[:, 1:1], togoc(angles[1:1]); μ=1/350f0, geometry)), cmap=:turbo)
-
 # ╔═╡ 88895d8d-432e-4337-a51c-12ac4e4a4325
-@bind i Slider(1:size(angles,1), show_value=true)
+md"Index of the angle: $(@bind i Slider(1:length(angles), show_value=true))"
 
 # ╔═╡ 61048e10-8e23-41a6-8c49-0b1a8c0adc24
 simshow(Array(backproject(patterns[:, i:i], togoc(angles[i:i]); μ=1/350f0, geometry)), cmap=:turbo)
@@ -286,8 +269,6 @@ simshow(Array(patterns))
 
 # ╔═╡ b53c8016-177f-4b1b-b07d-48cbd2b2fc65
 function plot_histogram(target, object_printed, thresholds; yscale=:log10)
-    # :stephist vs :barhist
-    
     plot_font = "Computer Modern"
     default(fontfamily=plot_font,
 	    linewidth=2, framestyle=:box, label=nothing, grid=false)
@@ -295,7 +276,6 @@ function plot_histogram(target, object_printed, thresholds; yscale=:log10)
 	plot!(object_printed[target .== 1], seriestype=:stephist, bins=(0.0:0.01:1), xlim=(0.0, 1.0), label="dose distribution object", ylabel="voxel count", xlabel="normalized intensity",  ylim=(10, 500000),  linewidth=1, legend=:topleft, yscale=yscale, size=(500, 300))
 	plot!([thresholds[1], thresholds[1]], [1, 10000_000], label="lower threshold", linewidth=3)
 	plot!([thresholds[2], thresholds[2]], [1, 10000_000], label="upper threshold", linewidth=3)
-	#plot!([chosen_threshold, chosen_threshold], [1, 30000000], label="chosen threshold", linewidth=3)
 end
 
 # ╔═╡ 4e3274ed-ad71-4568-a930-c50abe7c6bd5
@@ -304,11 +284,42 @@ plot_histogram(Array(target), Array(fwd(res.minimizer)), (0.65, 0.75))
 # ╔═╡ 03223eb4-3c15-4899-93bf-5440fb6b5c7a
 plot_histogram(Array(target), Array(printed), (0.65, 0.75))
 
+# ╔═╡ d4ea65d0-03d7-4684-9f85-58a628518867
+md"# Tomographic Volumetric Additive Manufacturing (3D printing)
+In this 3D printing method, a rotating vial with a liquid resin is illuminated with light patterns. Where the absorbed dose is high enough, the resin gets solid.
+The dose is the backprojection of the patterns. So we have to find patterns which are never negative, such that the dose is above a threshold 
+within the object, and below another one everywhere else.
+
+* the rays are refracted at the glass vial, which is described with `RadonFlexibleCircle`
+* the patterns are optimized with a gradient based optimizer, and with the algorithm OSMO
+
+See also [Refraction at a glass vial](https://roflmaostc.github.io/RadonKA.jl/dev/geometries/#Refraction-at-a-glass-vial) in the documentation.
+"
+
+# ╔═╡ 09208a65-0f3e-4dd3-902b-938b8743feb6
+md"The dose of the void should be below the lower threshold, and the one of the object above the upper threshold.
+
+Gradient based optimization:"
+
+# ╔═╡ 99809225-3def-4a38-a12b-2b8f30b17d0b
+md"The same with OSMO:"
+
+# ╔═╡ 5387f613-76c4-48ae-8732-1cc007b37e14
+md"The resin gets solid if the dose is above a threshold:"
+
+# ╔═╡ 320094ea-d7a9-4ded-9749-1e2370c6a5b8
+md"# Patterns
+This is the sinogram of OSMO, each column is the light pattern for one angle:"
+
+# ╔═╡ 4b4d8474-a3ea-484d-bbd0-334684e55160
+md"The light within the resin for a single angle. The rays are stronger at the side where they enter, because of the absorption."
+
 # ╔═╡ Cell order:
+# ╟─d4ea65d0-03d7-4684-9f85-58a628518867
+# ╟─f3277f00-4162-43b2-98e0-53bcb508df1e
 # ╠═179d107e-b3be-11ee-0a6c-49f1bf2a10fd
 # ╟─eb4b7177-4f93-4728-8c91-4ff6a86f40cf
 # ╠═e3a3dc83-6536-445f-b56b-d8ad62cd9a85
-# ╠═f3277f00-4162-43b2-98e0-53bcb508df1e
 # ╠═42f31ceb-0f5d-46cc-b868-0314b41a5407
 # ╟─78746412-00f2-40ad-9d24-e884d8dd7e77
 # ╟─980e9656-202d-4a47-837f-b2197fe5d3b4
@@ -319,7 +330,6 @@ plot_histogram(Array(target), Array(printed), (0.65, 0.75))
 # ╟─066664f7-9ae5-4a4d-b541-663067cea361
 # ╠═5ef75bb5-5ab0-4e98-9026-a8e2c5b7833d
 # ╠═5aa03590-c552-410e-93aa-1e47dabd2f9e
-# ╠═9d582f0d-7da4-41db-9369-fef7a6dbe590
 # ╟─6b91d2bd-1170-4ce5-bb20-10d69f8cd6d7
 # ╠═8f212882-5a4f-4915-a01a-9c7f342ea1ef
 # ╠═07ff2197-836d-4e9e-b716-4e0eacd89e6e
@@ -331,29 +341,29 @@ plot_histogram(Array(target), Array(printed), (0.65, 0.75))
 # ╠═af83cb81-49b8-41f4-a24e-c1e33e76d925
 # ╟─4cdc5592-3b92-4e98-8718-d77dd939ebf1
 # ╠═dc22dead-1b83-4787-a147-9811136af085
-# ╠═494c5b20-0af2-4903-959c-812459877c31
-# ╠═e10549a7-0f31-48fa-8d38-820907d8554e
 # ╠═e83be634-dde4-4ed4-9226-2ba895a84d15
 # ╠═85b6e54c-3256-4ba8-9889-56be82de0203
 # ╟─5d55464f-c7d9-4e45-a1e7-907c2137be95
 # ╠═834cd0f6-9be0-4589-82c0-ca0021911dd5
 # ╠═697d4c7d-697b-452c-8a6a-25f2a1089529
 # ╠═624858de-e7da-4e3c-91b5-6ab7b5e645d5
+# ╠═b53c8016-177f-4b1b-b07d-48cbd2b2fc65
 # ╠═12e7c6b7-fcf3-44e4-9d80-785704d93cb5
 # ╠═942e1cf7-a47b-43af-a460-1ea896a2c9b8
 # ╟─d80f6c47-1c55-4a7e-9374-104806873a9a
 # ╠═be45bfe1-e91e-45eb-8902-62e8df0d8ac7
-# ╠═4e3274ed-ad71-4568-a930-c50abe7c6bd5
 # ╠═e14a65c3-ece0-4d1e-96a7-9a9ab00001ad
+# ╟─09208a65-0f3e-4dd3-902b-938b8743feb6
+# ╠═4e3274ed-ad71-4568-a930-c50abe7c6bd5
+# ╠═45884ebb-a02d-446a-a7ca-05b8b4abc244
+# ╟─99809225-3def-4a38-a12b-2b8f30b17d0b
 # ╠═2ca8698e-3ff8-445c-a5e3-3a20d2e2afc3
 # ╠═03223eb4-3c15-4899-93bf-5440fb6b5c7a
-# ╠═ec528b63-95eb-430b-b683-04e207dd61f0
 # ╠═43e4b941-b838-483d-9a8f-8897720f8b90
-# ╠═45884ebb-a02d-446a-a7ca-05b8b4abc244
-# ╠═7c998816-b4de-4dbf-977b-bdab9355be79
-# ╠═28d8c378-b818-4d61-b9d4-a06ad7cc21e3
-# ╠═beb61bb1-3f7c-4301-92ca-5418bc0445cf
-# ╠═61048e10-8e23-41a6-8c49-0b1a8c0adc24
-# ╠═88895d8d-432e-4337-a51c-12ac4e4a4325
+# ╟─5387f613-76c4-48ae-8732-1cc007b37e14
+# ╠═ec528b63-95eb-430b-b683-04e207dd61f0
+# ╟─320094ea-d7a9-4ded-9749-1e2370c6a5b8
 # ╠═21c0b369-a4b2-43ea-87b8-702474d88584
-# ╠═b53c8016-177f-4b1b-b07d-48cbd2b2fc65
+# ╟─4b4d8474-a3ea-484d-bbd0-334684e55160
+# ╟─88895d8d-432e-4337-a51c-12ac4e4a4325
+# ╠═61048e10-8e23-41a6-8c49-0b1a8c0adc24

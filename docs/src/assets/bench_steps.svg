@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 466" width="800" height="466" font-family="Helvetica, Arial, sans-serif">
+<rect width="800" height="466" fill="#ffffff"/>
+<text x="16" y="28" font-size="15" fill="#191919" text-anchor="start" font-weight="bold">Time after each step, (512, 512, 100) and 500 angles, NVIDIA RTX 3060</text>
+<text x="16" y="58" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">radon, parallel beam</text>
+<path d="M390,66 V168" stroke="#c9c8c3" stroke-width="1"/>
+<text x="382" y="79.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">0.6.3</text>
+<path d="M390,68 h110.5 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="510.5" y="79.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">255 ms</text>
+<text x="382" y="100.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">Steps of one pixel, transposed copy of the image *</text>
+<path d="M390,89 h28.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="428.8" y="100.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">73 ms</text>
+<text x="382" y="121.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">Read 4 slices at once *</text>
+<path d="M390,110 h11.3 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="411.3" y="121.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">34 ms</text>
+<text x="382" y="142.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">Skip the second read if its weight is 0 *</text>
+<path d="M390,131 h8.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="408.6" y="142.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">28 ms</text>
+<text x="382" y="163.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">0.7.0</text>
+<path d="M390,152 h8.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#2a78d6"/>
+<text x="408.1" y="163.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">27 ms</text>
+<text x="16" y="197" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">backproject, parallel beam</text>
+<path d="M390,205 V286" stroke="#c9c8c3" stroke-width="1"/>
+<text x="382" y="218.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">0.6.3</text>
+<path d="M390,207 h280.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="680.7" y="218.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">634 ms</text>
+<text x="382" y="239.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">Steps of one pixel, with atomic operations</text>
+<path d="M390,228 h98.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="498.8" y="239.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">229 ms</text>
+<text x="382" y="260.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">Loop over the pixels, no atomic operations</text>
+<path d="M390,249 h13.5 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="413.5" y="260.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">39 ms</text>
+<text x="382" y="281.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">0.7.0: better order of the pixels, pixels at the border</text>
+<path d="M390,270 h9.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#2a78d6"/>
+<text x="409.9" y="281.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">31 ms</text>
+<text x="16" y="315" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">backproject, fan beam</text>
+<path d="M390,323 V425" stroke="#c9c8c3" stroke-width="1"/>
+<text x="382" y="336.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">0.6.3</text>
+<path d="M390,325 h326.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="726.0" y="336.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">735 ms</text>
+<text x="382" y="357.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">Steps of one pixel, with atomic operations</text>
+<path d="M390,346 h172.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="572.4" y="357.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">393 ms</text>
+<text x="382" y="378.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">Loop over the pixels, a lookup table for the rays</text>
+<path d="M390,367 h44.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="444.9" y="378.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">109 ms</text>
+<text x="382" y="399.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">16 instead of 8 slices at once</text>
+<path d="M390,388 h29.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#b4b2ab"/>
+<text x="429.7" y="399.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">75 ms</text>
+<text x="382" y="420.5" font-size="12" fill="#191919" text-anchor="end" font-weight="normal">0.7.0: better order of the pixels, pixels at the border</text>
+<path d="M390,409 h21.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H390 Z" fill="#2a78d6"/>
+<text x="421.1" y="420.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">56 ms</text>
+<text x="16" y="450" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">* measured with 96 slices</text>
+</svg>

@@ -13,38 +13,36 @@ end
 """
     radon(I, θs; <kwargs>)
 
-Calculates the parallel Radon transform of the AbstractArray `I`.
-Intuitively, the `radon` sums array entries  of `I` along ray paths.
+Calculates the Radon transform of the array `I`, so it sums up the values of `I` along rays.
+The default are parallel rays, see the keyword `geometry` for others.
 
-The first two dimensions are y and x. The third dimension is z, the rotational axis.
-The Radon transform is rotated around the pixel `size(I, 1) ÷ 2 + 1`, so there
-is always an integer center pixel!
+`I` is a 2D or 3D array. The first two dimensions are y and x. The third dimension is z, the rotational axis.
+`θs` is a vector or range with the angles in radians. 
+
+The result (sinogram) has the size `(number of rays, length(θs))`, and `size(I, 3)` as third dimension if `I` is a 3D array.
+The center of rotation is the pixel `size(I, 1) ÷ 2 + 1`, so there is always an integer center pixel!
 Per default, `size(I, 1)` and `size(I, 2)` have to be equal and only the part within a circle is considered. 
 See [`RadonParallelRectangle`](@ref) for the full image and for other shapes.
-Works either with a `AbstractArray{T, 3}` or `AbstractArray{T, 2}`.
 
-`θs` is a vector or range storing the angles in radians.
+A ray exactly on the boundary between two pixels is assigned to the pixel with the higher index.
 
-In principle, all backends of KernelAbstractions.jl should work but are not tested. CUDA and CPU arrays are actively tested.
-Both `radon` and [`backproject`](@ref) are differentiable with respect to `I`.
+CPU and CUDA arrays are tested. In principle, all backends of KernelAbstractions.jl should work.
+Both `radon` and [`backproject`](@ref) are differentiable with respect to the array.
+
+See also [`radon!`](@ref), [`backproject`](@ref) and [`backproject_filtered`](@ref).
 
 # Keywords
 ## `μ=nothing` - Attenuated Radon Transform
 If `μ != nothing`, then the rays are attenuated with `exp(-μ * dist)` where `dist` 
-is the distance to the circular boundary of the field of view, or to the edge of the image in case of the rectangular geometries.
-`μ` is in units of pixel length. So `μ=1` corresponds to an attenuation of `exp(-1)` if propagated through one pixel.
-If `isnothing(μ)`, then the rays are not attenuated.
+is the distance to the point where the ray enters the circle, or the image in case of the other geometries.
+`μ` is in units of 1 / pixel. So `μ=1` corresponds to an attenuation of `exp(-1)` if propagated through one pixel.
 
-`μ` can be also an array of the same size as `I` which allows for spatially varying attenuation. For example, `μ=0.01`  and `μ = ones(size(I)) * 0.01` are equivalent.
-In practice there is a slight difference because we calculate the attenuation differently.
+`μ` can be also an array of the same size as `I` which allows for spatially varying attenuation. 
+For example, `μ=0.01`  and `μ = ones(size(I)) * 0.01` are equivalent up to rounding errors, but the number is much faster.
 
-## `geometry = RadonParallelCircle(-(size(img,1)-1)÷2:(size(img,1)-1)÷2)`
-This corresponds to a parallel Radon transform. 
-See [`RadonGeometry`](@ref) for a full list of geometries. There is also the very flexible [`RadonFlexibleCircle`](@ref).
-
-A ray exactly on the boundary between two pixels is assigned to the pixel with the higher index.
-
-See also [`backproject`](@ref).
+## `geometry=RadonParallelCircle(size(I, 1), -(size(I, 1)-1)÷2:(size(I, 1)-1)÷2)`
+The default are parallel rays with a distance of 1 pixel.
+See [`RadonGeometry`](@ref) for a full list of geometries, for example fan and cone beams.
 
 # Example
 The reason the sinogram has the value `1.41421` for the diagonal ray `π/4` is,
@@ -59,7 +57,7 @@ julia> radon(arr, [0, π/4, π/2])
  0.0  0.0      0.0
 ```
 
- ## Choose different detector
+## Choose different detector
 ```jldoctest
 julia> array = ones((6,6))
 6×6 Matrix{Float64}:
@@ -93,7 +91,7 @@ julia> radon(array, [0], geometry=RadonParallelCircle(6, -2:2:2))
  1.0
 ```
 
- ## Apply some weights on the rays
+## Apply some weights on the rays
 ```jldoctest
 julia> array = ones((6,6));
 

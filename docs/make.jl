@@ -9,14 +9,24 @@ DocMeta.setdocmeta!(RadonKA, :DocTestSetup, :(using RadonKA); recursive=true)
 makedocs(modules = [RadonKA], 
          sitename = "RadonKA.jl", 
          pages = Any[
-            "RadonKA.jl" => "index.md",
-            "Mathematical Background" =>  "mathematical.md",
-            "Tutorial" =>  "tutorial.md",
-            "Geometries, Weights and Absorption" =>  "geometries.md",
-            "Benchmark" =>  "benchmark.md",
-            "Function Docstrings" =>  "functions.md"
+            "Home" => "index.md",
+            "Quick start" => "quickstart.md",
+            "Manual" => [
+                "Tutorial" => "tutorial.md",
+                "Geometries, Weights and Absorption" => "geometries.md",
+                "Mathematical Background" => "mathematical.md",
+            ],
+            "Notebooks" => "notebooks.md",
+            "Benchmark" => "benchmark.md",
+            "Developer guide" => [
+                "Overview" => "developer/overview.md",
+                "How the kernels work" => "developer/algorithms.md",
+                "What we learned" => "developer/findings.md",
+                "Contributing" => "developer/contributing.md",
+            ],
+            "Function Docstrings" => "functions.md"
          ],
-         warnonly=true,
+         warnonly=[:missing_docs],
          plugins=[bib,]
         )
 

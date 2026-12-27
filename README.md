@@ -11,18 +11,15 @@ It offers multithreading and CUDA support, and is **faster than all other librar
 
 
 # Quick Overview
-* [x] 2D and 3D arrays
-* [x] parallel rays (`?RadonParallelCircle`)
-* [x] arbitrary rays where the start and end point can be specified, e.g. fan beams (`?RadonFlexibleCircle`)
-* [x] cone beams and arbitrary rays in 3D, specified by 2D start and end points (`?RadonFlexibleCone`)
-* [x] full images of any size, not only the part within a circle (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
-* [x] attenuated `radon` and `backproject`, see the parameter `μ` and this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
+* [x] 2D and 3D arrays, on CPUs and GPUs (tested on `CPU()` and `CUDABackend()`)
+* [x] parallel rays, fan beams, cone beams and arbitrary rays where the start and end points can be specified, see the [geometries](https://roflmaostc.github.io/RadonKA.jl/dev/geometries/)
+* [x] full images of any size, or only the part within a circle
+* [x] attenuated `radon` and `backproject` with constant or spatially varying absorption `μ`, see this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
 * [x] different weights for each ray
-* [x] runs on CPUs and GPUs, based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl) (tested on `CPU()` and `CUDABackend()`)
-* [x] `radon` and `backproject` are exact adjoints and support automatic differentiation with Zygote, Enzyme, Mooncake, ForwardDiff, ReverseDiff and [DifferentiationInterface.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl), see the [tutorial](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial/#Automatic-differentiation)
+* [x] `radon` and `backproject` are exact adjoints and support [automatic differentiation](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial/#Automatic-differentiation) with Zygote, Enzyme, Mooncake, ForwardDiff and ReverseDiff
 * [x] in-place versions `radon!` and `backproject!`
-* [x] high performance, see the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark)
-* [x] simple and extensible API
+
+Start with the [**Quick start**](https://roflmaostc.github.io/RadonKA.jl/dev/quickstart/). If you want to know how it works inside, see the [developer guide](https://roflmaostc.github.io/RadonKA.jl/dev/developer/overview/).
 
 # Performance
 RadonKA.jl is faster than all of these libraries for 3D arrays with parallel beams and `Float32`. This is the speed-up of RadonKA.jl:
@@ -44,7 +41,7 @@ With half precision (`Float16`), torch-radon is up to 1.6x faster than RadonKA.j
 For tomographic printing with absorption, RadonKA.jl calculates the dose 49x (index matched) or 18x (glass vial with refraction) faster than [Dr.TVAM](https://github.com/rgl-epfl/drtvam) 
 with one sample per pixel, and its adjoint 5x faster. Dr.TVAM can simulate more physical effects like scattering.
 
-See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for all results, and the folder [`benchmark`](benchmark) to run it.
+See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark/) for all results, and the folder [`benchmark`](benchmark) to run it.
 
 # Installation
 Requires at least Julia 1.10. For NVIDIA GPUs, additionally install [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl).
@@ -78,24 +75,16 @@ CUDA.@time backproject(sinogram_c, angles);
 <a  href="docs/src/assets/radonka_backproject.png"><img src="docs/src/assets/radonka_backproject.png"  width="308"></a>
 
 # Examples
-See the [documentation](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial).
-You can also run the examples locally.
-Download this repository and then do the following in your REPL:
+See the [tutorial](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial/) and the [notebooks](https://roflmaostc.github.io/RadonKA.jl/dev/notebooks/), e.g. about 
+the different geometries, the reconstruction of a CT dataset with an optimizer, or 3D printing with Tomographic Volumetric Additive Manufacturing.
+To run the notebooks, download this repository and do the following in your REPL:
 ```julia
 julia> cd("examples/")
 
 julia> using Pkg; Pkg.activate("."); Pkg.instantiate()
-  Activating project at `~/.julia/dev/RadonKA.jl/examples`
 
 julia> using Pluto; Pluto.run()
 ```
-A browser should open.
-The following examples show case the ability of this package:
-* Simple `radon` and `backproject`: [Pluto notebook](examples/0_example_radon_backproject.jl)
-* Different geometries: [Pluto notebook](examples/1_documentation_different_geometries.jl)
-* Reconstruction of a CT dataset with an optimizer: [Pluto notebook](examples/2_CT_with_optimizer.jl)
-* Reconstruction with spatially varying absorption: [Pluto notebook](examples/3_spatially_varying_absorption.jl)
-* How this package is used in Tomographic Volumetric Additive Manufacturing (3D printing): [Pluto notebook](examples/4_Tomographic_Volumetric_Additive_Manufacturing_with_Refraction.jl)
 
 # Citation
 This package was created as part of scientific work. Please consider citing it :)
@@ -118,6 +107,7 @@ doi = {10.1364/OE.521322},
 
 
 # Development
+See [Contributing](https://roflmaostc.github.io/RadonKA.jl/dev/developer/contributing/) for the tests and benchmarks.
 File an [issue](https://github.com/roflmaostc/RadonKA.jl/issues) on [GitHub](https://github.com/roflmaostc/RadonKA.jl) if you encounter any problems.
 You can also join [my conference room](https://epfl.zoom.us/my/wechsler). Give me a minute to join!
 
@@ -126,7 +116,7 @@ You can also join [my conference room](https://epfl.zoom.us/my/wechsler). Give m
 ## Python
 [TIGRE](https://github.com/CERN/TIGRE), [ASTRA](https://github.com/astra-toolbox/astra-toolbox) and [LEAP](https://github.com/LLNL/LEAP) offer more functionality for classic CT problems, like helical scans, iterative reconstruction algorithms and volumes which are larger than the memory of the GPU.
 [torch-radon](https://github.com/carterbox/torch-radon) (maintained fork) has a PyTorch interface. Its backprojection of fan and cone beams is faster than ours, but not the exact adjoint.
-See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for a comparison.
+See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark/) for a comparison.
 
 
 ## Julia

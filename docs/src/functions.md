@@ -1,3 +1,5 @@
+# Function Docstrings
+
 ## Radon
 ```@docs
 radon
@@ -12,6 +14,7 @@ backproject_filtered
 ```
 
 ## Specifying Geometries
+See [Geometries, Weights and Absorption](geometries.md) for examples with images.
 ```@docs
 RadonGeometry
 RadonParallelCircle

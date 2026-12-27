@@ -10,13 +10,19 @@ end
 """
     backproject(sinogram, θs; <kwargs>)
 
-Conceptually the adjoint operation of [`radon`](@ref). Intuitively, the `backproject` smears rays back into the space.
-See also [`radon`](@ref).
+The adjoint operation of [`radon`](@ref). Intuitively, the `backproject` smears rays back into the space.
+
+`sinogram` has the size `(number of rays, length(θs))` or `(number of rays, length(θs), slices)`, and `θs` is a vector or range with the angles in radians.
 
 The method which is used internally depends on the arguments. It is the fastest for equally spaced rays, followed by all 
 other rays. If `μ` is an array it is slower.
 
-For filtered backprojection see [`backproject_filtered`](@ref).
+See also [`backproject!`](@ref), [`radon`](@ref) and [`backproject_filtered`](@ref) for the reconstruction of an image.
+
+# Keywords
+* `geometry`: the same as for [`radon`](@ref). The size of the image is not known from the sinogram, the default is an even size `N = size(sinogram, 1) + 1`.
+  Specify `RadonParallelCircle(N, -(N-1)÷2:(N-1)÷2)` for an image with an odd size `N`.
+* `μ=nothing`: absorption of the rays, see [`radon`](@ref). If it is an array, it has the size of the image.
 
 # Example
 ```jldoctest
