@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 366" width="720" height="366" font-family="Helvetica, Arial, sans-serif">
+<rect x="0.00" y="0.00" width="720.00" height="366.00" fill="#ffffff" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="20.00" y="20.00" font-size="14" fill="#333333" text-anchor="start" font-weight="bold">radon: runs within the same slice</text>
+<rect x="20.00" y="188.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="52.00" y="188.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="84.00" y="188.00" width="32.00" height="32.00" fill="#eb6834" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="84.00" y="156.00" width="32.00" height="32.00" fill="#eb6834" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="116.00" y="156.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="148.00" y="156.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="180.00" y="156.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="212.00" y="156.00" width="32.00" height="32.00" fill="#eb6834" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="212.00" y="124.00" width="32.00" height="32.00" fill="#eb6834" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="244.00" y="124.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="276.00" y="124.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="308.00" y="124.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="340.00" y="124.00" width="32.00" height="32.00" fill="#eb6834" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="340.00" y="92.00" width="32.00" height="32.00" fill="#eb6834" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<rect x="372.00" y="92.00" width="32.00" height="32.00" fill="#2a78d6" fill-opacity="0.30" stroke="none" stroke-width="1"/>
+<line x1="20.00" y1="252.00" x2="20.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="52.00" y1="252.00" x2="52.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="84.00" y1="252.00" x2="84.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="116.00" y1="252.00" x2="116.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="148.00" y1="252.00" x2="148.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="180.00" y1="252.00" x2="180.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="212.00" y1="252.00" x2="212.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="244.00" y1="252.00" x2="244.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="276.00" y1="252.00" x2="276.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="308.00" y1="252.00" x2="308.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="340.00" y1="252.00" x2="340.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="372.00" y1="252.00" x2="372.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="404.00" y1="252.00" x2="404.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="252.00" x2="404.00" y2="252.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="220.00" x2="404.00" y2="220.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="188.00" x2="404.00" y2="188.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="156.00" x2="404.00" y2="156.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="124.00" x2="404.00" y2="124.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="92.00" x2="404.00" y2="92.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="60.00" x2="404.00" y2="60.00" stroke="#c4c4c4" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="20.00" y1="212.96" x2="404.00" y2="109.28" stroke="#333333" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<text x="212.00" y="270.00" font-size="12" fill="#8a8a8a" text-anchor="middle" font-weight="normal">slab along the dominant axis</text>
+<text x="20.00" y="51.00" font-size="12" fill="#8a8a8a" text-anchor="start" font-weight="normal">z</text>
+<rect x="24.00" y="287.00" width="14.00" height="14.00" fill="#2a78d6" fill-opacity="0.30" stroke="#c4c4c4" stroke-width="1"/>
+<text x="46.00" y="299.00" font-size="13" fill="#333333" text-anchor="start" font-weight="normal">same steps as for an image</text>
+<rect x="24.00" y="309.00" width="14.00" height="14.00" fill="#eb6834" fill-opacity="0.30" stroke="#c4c4c4" stroke-width="1"/>
+<text x="46.00" y="321.00" font-size="13" fill="#333333" text-anchor="start" font-weight="normal">the ray changes the slice</text>
+<text x="440.00" y="20.00" font-size="14" fill="#333333" text-anchor="start" font-weight="bold">backproject: one column of voxels</text>
+<line x1="500.00" y1="273.23" x2="620.00" y2="276.33" stroke="#2a78d6" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="248.12" x2="620.00" y2="248.12" stroke="#2a78d6" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="223.01" x2="620.00" y2="219.91" stroke="#2a78d6" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="197.90" x2="620.00" y2="191.70" stroke="#2a78d6" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="172.79" x2="620.00" y2="163.49" stroke="#eb6834" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="147.68" x2="620.00" y2="135.28" stroke="#c4c4c4" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="122.57" x2="620.00" y2="107.07" stroke="#c4c4c4" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="97.46" x2="620.00" y2="78.86" stroke="#c4c4c4" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="72.35" x2="620.00" y2="50.65" stroke="#c4c4c4" stroke-width="2.5" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="294.00" x2="620.00" y2="294.00" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="232.00" x2="620.00" y2="232.00" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="108.00" x2="620.00" y2="108.00" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="46.00" x2="620.00" y2="46.00" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="500.00" y1="294.00" x2="500.00" y2="46.00" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="620.00" y1="294.00" x2="620.00" y2="46.00" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="" stroke-linecap="butt" stroke-opacity="1.00"/>
+<line x1="486.00" y1="170.00" x2="634.00" y2="170.00" stroke="#333333" stroke-width="2" stroke-dasharray="6 4" stroke-linecap="butt" stroke-opacity="1.00"/>
+<text x="480.00" y="174.00" font-size="13" fill="#333333" text-anchor="end" font-weight="normal">boundary</text>
+<text x="638.00" y="236.00" font-size="13" fill="#2a78d6" text-anchor="start" font-weight="bold">sum</text>
+<text x="638.00" y="174.00" font-size="13" fill="#eb6834" text-anchor="start" font-weight="bold">fraction</text>
+<text x="560.00" y="312.00" font-size="12" fill="#8a8a8a" text-anchor="middle" font-weight="normal">position u</text>
+<text x="560.00" y="340.00" font-size="13" fill="#333333" text-anchor="middle" font-weight="normal">below the boundary: sum of the blue rays</text>
+<text x="560.00" y="358.00" font-size="13" fill="#333333" text-anchor="middle" font-weight="normal">+ fraction of the orange one</text>
+</svg>
