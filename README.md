@@ -1,5 +1,5 @@
 # RadonKA.jl
-A simple and fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
+A fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
 It offers multithreading and CUDA support, and is **faster than all other libraries we tested** for 3D arrays with parallel beams in `Float32`, see [Performance](#performance).
 
 #### ⚠️ This package is still very young. I would be happy to receive any feedback or if we can improve anything, just open an issue! ⚠️
