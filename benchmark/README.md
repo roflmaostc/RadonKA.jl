@@ -19,10 +19,10 @@ All environments are in `.envs/`, delete this folder to remove them.
 Use another version of Julia (at least 1.11) with `JULIA="julia +1.13" ./run.sh`.
 
 ## Sizes and memory
-| | 2D | 3D | Angles |
-|:---|:---|:---|---:|
-| default | `(512, 512)` | `(256, 256, 32)` | 200 |
-| `full` | `(1920, 1920)` | `(512, 512, 100)` | 500 |
+| | 2D | 3D | Cone beam | Angles |
+|:---|:---|:---|:---|---:|
+| default | `(512, 512)` | `(256, 256, 32)` | `(128, 128, 64)` | 200 |
+| `full` | `(1920, 1920)` | `(512, 512, 100)` | `(512, 512, 100)` and `(256, 256, 256)` | 500 |
 
 The benchmarks don't overload the computer:
 * A size is skipped if it might need more than half of the free RAM or GPU memory. `full` needs up to 4 GB.
@@ -45,5 +45,6 @@ The small arrays are good to check that everything works, but the differences be
 | `environments/` | versions of the Python libraries |
 
 Each script also runs on its own, for example `julia --project=. -t auto comparison.jl cuda full`.
+Add `cone` to `comparison.jl` or `comparison.py` to measure only the cone beams.
 
 The test suite compares the results with ASTRA, scikit-image and SciPy as well, see [`test/references.jl`](../test/references.jl).

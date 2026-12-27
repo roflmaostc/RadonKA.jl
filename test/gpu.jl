@@ -67,4 +67,33 @@ end
             @test Array(backproject(sinogram_A, angles; geometry)) ≈ backproject(sinogram, angles; geometry) rtol=1e-3
         end
     end
+
+    @testset "Cone beams" begin
+        # all methods, see `cone.jl`. The number of slices and rays is not a multiple of the workgroups
+        for sz in [(30, 34, 37), (41, 35, 5)], n_angles in [3, 35]
+            angles = collect(T, range(0.1, 6, n_angles))
+            height, z = -40:39, (-30:28)'
+            for geometry in [RadonFlexibleCone(sz, (0, 0), (height, z), distance=(100, 50)),
+                             # rays along the grid, and a fine sampling
+                             RadonFlexibleCone(sz, (height, z), (height, z), rand(80)), 
+                             RadonFlexibleCone(sz, (0, 0), (height, 0.4 .* z), distance=(30, 30)),
+                             RadonFlexibleCone(sz, (60 .* rand(33, 9) .- 30, 90 .* rand(33, 9) .- 45), 
+                                               (60 .* rand(33, 9) .- 30, 90 .* rand(33, 9) .- 45), rand(33, 9))],
+                μ in [nothing, T(0.01), T(0.01) .* rand(T, sz)]
+
+                x = rand(T, sz)
+                sinogram = radon(x, angles; geometry, μ)
+                img = backproject(sinogram, angles; geometry, μ)
+                μ_A = μ isa AbstractArray ? A(μ) : μ
+                sinogram_A = radon(A(x), A(angles); geometry, μ=μ_A)
+                @test sinogram_A isa A{T, 3}
+                @test Array(sinogram_A) ≈ sinogram rtol=rtol
+                img_A = backproject(sinogram_A, angles; geometry, μ=μ_A)
+                @test img_A isa A{T, 3}
+                @test Array(img_A) ≈ img rtol=rtol
+                @test radon!(fill!(similar(sinogram_A), NaN), A(x), angles; geometry, μ=μ_A) ≈ sinogram_A
+                @test backproject!(fill!(similar(img_A), NaN), sinogram_A, angles; geometry, μ=μ_A) ≈ img_A
+            end
+        end
+    end
 end

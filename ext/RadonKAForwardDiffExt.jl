@@ -1,6 +1,6 @@
 module RadonKAForwardDiffExt
 
-using RadonKA: RadonKA, RadonGeometry, _radon, _backproject, _filter_sinogram, _ramp_filter
+using RadonKA: RadonKA, RadonGeometry, RadonFlexibleCone, _radon, _backproject, _filter_sinogram, _ramp_filter
 using ForwardDiff: Dual, partials, value
 
 const Duals = Union{Dual, AbstractArray{<:Dual}}
@@ -21,6 +21,15 @@ function _merge(components::AbstractArray{V, N}, ::Type{<:Dual{Tag, V₂, P}}) w
     return Dual{Tag}.(slices...)
 end
 
+function _apply(f::F, components, angles, geometry, μ) where F
+    n₁, n₂, n₃, n = size(components)
+    res = f(reshape(components, n₁, n₂, :), angles, geometry, _repeat(μ, n))
+    return reshape(res, size(res, 1), size(res, 2), n₃, n)
+end
+# the slices are not independent
+_apply(f::F, components, angles, geometry::RadonFlexibleCone, μ) where F = 
+    stack(p -> f(components[:, :, :, p], angles, geometry, μ), axes(components, 4))
+
 _repeat(μ, n) = μ
 _repeat(μ::AbstractArray, n) = repeat(μ, 1, 1, n)
 
@@ -28,8 +37,7 @@ for f in (:_radon, :_backproject)
     @eval function RadonKA.$f(x::AbstractArray{D, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) where {V, P, D <: Dual{<:Any, V, P}}
         _check_real(angles, μ)
         components = _split(x)
-        res = $f(reshape(components, size(x, 1), size(x, 2), :), angles, geometry, _repeat(μ, P + 1))
-        return _merge(reshape(res, size(res, 1), size(res, 2), size(x, 3), P + 1), D)
+        return _merge(_apply($f, components, angles, geometry, μ), D)
     end
 
     # Derivatives with respect to the angles or μ

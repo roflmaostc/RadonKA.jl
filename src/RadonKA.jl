@@ -1,7 +1,6 @@
 module RadonKA
 
 using KernelAbstractions
-using IndexFunArrays
 using FFTW
 using Atomix
 using ChainRulesCore

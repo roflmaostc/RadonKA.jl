@@ -257,6 +257,7 @@ using JLArrays
     include("inplace.jl")
     include("methods.jl")
     include("rectangles.jl")
+    include("cone.jl")
     include("analytical.jl")
     include("references.jl")
     include("gpu.jl")

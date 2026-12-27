@@ -714,7 +714,7 @@ end
 # ---------------------------------------------------------------------------------------------
 # host functions
 
-_value(::Val{K}) where K = K
+_value(::Val{K}) where K = K::Int
 
 # CPU arrays or ranges to an array on the correct device
 function _to_device(prototype::AbstractArray{T}, x) where T

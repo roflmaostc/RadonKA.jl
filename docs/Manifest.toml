@@ -301,13 +301,6 @@ registries = "General"
 uuid = "b5f81e59-6552-4d32-b1f0-c071b021bf89"
 version = "1.0.0"
 
-[[deps.IndexFunArrays]]
-deps = ["ChainRulesCore", "LinearAlgebra"]
-git-tree-sha1 = "6f78703c7a4ba06299cddd8694799c91de0157ac"
-registries = "General"
-uuid = "613c443e-d742-454e-bfc6-1d7f8dd76566"
-version = "0.2.7"
-
 [[deps.IntelOpenMP_jll]]
 deps = ["Artifacts", "JLLWrappers", "LazyArtifacts", "Libdl"]
 git-tree-sha1 = "ec1debd61c300961f98064cfb21287613ad7f303"
@@ -619,7 +612,7 @@ uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 version = "1.11.0"
 
 [[deps.RadonKA]]
-deps = ["Atomix", "ChainRulesCore", "FFTW", "IndexFunArrays", "KernelAbstractions", "PrecompileTools"]
+deps = ["Atomix", "ChainRulesCore", "FFTW", "KernelAbstractions", "PrecompileTools"]
 path = ".."
 uuid = "86de8297-835b-47df-b249-c04e8db91db5"
 version = "0.7.0"

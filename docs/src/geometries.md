@@ -1,13 +1,15 @@
 # Geometries, Weights and Absorption
 
-RadonKA.jl offers four geometries:
+RadonKA.jl offers four geometries where the rays stay within a slice of a 3D array:
 
 |                | circle within a quadratic image | full image of any size           |
 |----------------|---------------------------------|----------------------------------|
 | parallel rays  | [`RadonParallelCircle`](@ref)   | [`RadonParallelRectangle`](@ref) |
 | arbitrary rays | [`RadonFlexibleCircle`](@ref)   | [`RadonFlexibleRectangle`](@ref) |
 
-`RadonParallelCircle` is the default. All geometries work with 2D and 3D arrays, on CPUs and GPUs, and with `radon`, `backproject`,
+For rays which pass several slices, there is [`RadonFlexibleCone`](@ref), e.g. for cone beams.
+
+`RadonParallelCircle` is the default. All geometries work on CPUs and GPUs, and with `radon`, `backproject`,
 `backproject_filtered`, weights, absorption and automatic differentiation.
 
 The following examples backproject some rays from the angle 0, so the images show the path of the rays.
@@ -155,6 +157,34 @@ simshow(projection_source)
 ![](assets/rectangle_fan.png)
 
 
+## `RadonFlexibleCone`
+Each ray is specified by two points on two parallel planes, one in front of the volume and one behind it.
+A point has two coordinates: the `height` as for the other geometries, and `z` along the rotational axis.
+
+For example, a cone beam with a point source and a flat detector:
+```julia
+source = (0, 0)
+# 13 × 7 pixels: the height is a vector, and z a row vector
+detector = (-150:25:150, (-60:20:60)')
+
+geometry_cone = RadonFlexibleCone((200, 200, 100), source, detector, distance=(200, 150))
+
+# the size of a sinogram is (height, angles, z)
+projection_cone = backproject(ones(13, 1, 7), angles; geometry=geometry_cone)
+
+# a slice perpendicular to the rotational axis, and one which contains the axis
+[simshow(projection_cone[:, :, 51]) simshow(ones(200, 5)) simshow(projection_cone[:, 101, :])]
+```
+![](assets/cone.png)
+
+The source and the detector can be shifted or have any distance. With matrices of the size of the detector instead of vectors, 
+each ray can have arbitrary start and end points:
+```julia
+geometry_random = RadonFlexibleCone((200, 200, 100), (100 .* randn(13, 7), 50 .* randn(13, 7)), (100 .* randn(13, 7), 50 .* randn(13, 7)))
+```
+On a GPU, the backprojection of a regular detector is much faster than the one of arbitrary rays, see the [benchmark](benchmark.md#GPU,-cone-beam).
+
+
 ## Weights
 If some rays are stronger than others, each geometry accepts an array with weights as the last argument.
 
@@ -169,7 +199,7 @@ simshow(projection_weight)
 
 
 ## Absorption
-The rays are attenuated with `exp(-μ * x)`, where `x` is the distance to the point where the ray enters the circle or the rectangle. 
+The rays are attenuated with `exp(-μ * x)`, where `x` is the distance to the point where the ray enters the circle, the rectangle or the volume.
 `μ` is in units of 1 / pixel.
 Within a pixel, the attenuation is evaluated at the point where the ray leaves it. So for a constant `μ`, the result is smaller than
 the exact integral by a factor of about `1 - μ / 2`, for example 0.5 % for `μ=0.01`.

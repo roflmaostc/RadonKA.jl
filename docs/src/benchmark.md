@@ -36,6 +36,28 @@ If this is acceptable, torch-radon is the fastest choice for the backprojection 
 
 The fan beam of ASTRA is only available in 2D, so the slices are processed in a loop. TIGRE offers cone beams instead of a stack of fan beams.
 
+### GPU, cone beam
+A point source with the distance `2N` to the center, and a flat detector with the distance `N` and `(2N, 2Nz)` pixels.
+It is specified with [`RadonFlexibleCone`](@ref).
+
+| | Radon `(512, 512, 100)` | Backprojection | Radon `(256, 256, 256)` | Backprojection | Adjoint mismatch |
+|:---|---:|---:|---:|---:|---:|
+| RadonKA.jl | **166.1 ms** | 292.6 ms | 177.4 ms | 172.8 ms | < 0.01 % |
+| torch-radon 4.0 | 302.0 ms | 81.3 ms | 211.4 ms | 55.5 ms | 34 % |
+| ASTRA 2.6 | 262.1 ms | **80.2 ms** | **168.4 ms** | **54.7 ms** | 32 % |
+| TIGRE 3.4, Siddon | 245.7 ms | 91.2 ms | 171.7 ms | 59.8 ms | 2.1 % |
+| TIGRE 3.4, interpolated | 760.1 ms | 92.1 ms | 502.4 ms | 59.7 ms | 40 % |
+| LEAP 1.26 | 1.42 s | 654.9 ms | 868.1 ms | 466.5 ms | 0.026 % |
+
+The mismatch belongs to the larger volume. The backprojections of torch-radon, ASTRA and TIGRE are 3 times faster because they interpolate the detector 
+at the center of each voxel, which is not the adjoint. RadonKA.jl calculates the exact intersection of each ray with each voxel, and only LEAP has a similarly small mismatch.
+
+In contrast to the parallel and the fan beam, the phantom only has structures with a width of a few voxels. There, the interpolation of torch-radon and ASTRA is closer to the analytical 
+solution (error 0.2 %) than cubic voxels (RadonKA.jl and TIGRE with Siddon, 2.1 %).
+
+RadonKA.jl needs 0.28 s and 1.6 s with a constant absorption `μ`, and 1.7 s for the backprojection of arbitrary rays (volume of size `(512, 512, 100)`). 
+On the CPU, `radon` takes 4.7 s and `backproject` 4.4 s.
+
 ### CPU, parallel beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D |
 |:---|---:|---:|---:|---:|
@@ -141,11 +163,13 @@ Measured on the RTX 3060:
 * **Not Julia or KernelAbstractions.jl:** the same kernel written with CUDA.jl only is equally fast.
 * **The number of instructions and the L1 cache:** `radon` calculates about 600 billion ray-pixel intersections per second, at the power limit of the GPU.
   Approximations can be faster, for example interpolation (see the fan beams above) or half precision.
-* **Memory size:** a volume of size `(512, 512, 512)` and its sinogram with 500 angles need 1 GB. Larger volumes can be processed in parts along `z`, see the [tutorial](tutorial.md).
+* **Memory size:** a volume of size `(512, 512, 512)` and its sinogram with 500 angles need 1 GB. Larger volumes can be processed in parts along `z` (not with cone beams), see the [tutorial](tutorial.md).
 
 ## Performance tips
 RadonKA.jl selects one of several methods, depending on the backend, the geometry, `μ` and the number of rays.
+All functions are type stable, and the first call on a GPU compiles the kernels, which takes a few seconds.
 * Use `Float32`, and start Julia with several threads if you use the CPU.
 * One 3D array is much faster than a loop over 2D arrays.
 * Specify equally spaced rays if possible. The backprojection on a GPU is about twice as fast as for other rays.
+* The same applies to the detector of `RadonFlexibleCone`: `z` should be an equally spaced row vector, and the height a vector.
 * A constant `μ` is much faster than an array, especially for `backproject` on a GPU.

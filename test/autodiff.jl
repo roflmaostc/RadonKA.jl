@@ -44,6 +44,15 @@ const FORWARD_BACKENDS = [AutoForwardDiff(), AutoMooncakeForward(),
             @test batch[1] ≈ radon(dx, angles) && batch[2] ≈ y
         end
 
+        @testset "Cone beam, μ $μ" for μ in [nothing, 0.05]
+            geometry = RadonFlexibleCone((4, 5, 3), (0, 0), (-3:3, (-1:2)'), distance=(9, 6))
+            volume, sinogram = rand(4, 5, 3), rand(7, length(angles), 4)
+            grad = DI.gradient(x -> loss(radon, x, sinogram, angles, geometry, μ), backend, volume)
+            @test grad ≈ 2 .* backproject(radon(volume, angles; geometry, μ) .- sinogram, angles; geometry, μ)
+            grad = DI.gradient(y -> loss(backproject, y, volume, angles, geometry, μ), backend, sinogram)
+            @test grad ≈ 2 .* radon(backproject(sinogram, angles; geometry, μ) .- volume, angles; geometry, μ)
+        end
+
         # ReverseDiff doesn't support mutation, Zygote neither
         backend isa Union{AutoZygote, AutoReverseDiff} || @testset "In-place" begin
             radon_angles!(y, x) = (radon!(y, x, angles); nothing)

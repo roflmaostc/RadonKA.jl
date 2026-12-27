@@ -2177,7 +2177,7 @@ uuid = "3fa0cd96-eef1-5676-8a61-b3b8758bbffb"
 version = "1.11.0"
 
 [[deps.RadonKA]]
-deps = ["Atomix", "ChainRulesCore", "FFTW", "IndexFunArrays", "KernelAbstractions", "PrecompileTools"]
+deps = ["Atomix", "ChainRulesCore", "FFTW", "KernelAbstractions", "PrecompileTools"]
 path = ".."
 uuid = "86de8297-835b-47df-b249-c04e8db91db5"
 version = "0.7.0"

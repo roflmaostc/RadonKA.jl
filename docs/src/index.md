@@ -13,6 +13,7 @@ A simple and fast Radon and adjoint Radon (backproject) transform implementation
 * [x] 2D and 3D arrays
 * [x] parallel rays (`?RadonParallelCircle`)
 * [x] arbitrary rays where the start and end point can be specified, e.g. fan beams (`?RadonFlexibleCircle`)
+* [x] cone beams and arbitrary rays in 3D, specified by 2D start and end points (`?RadonFlexibleCone`)
 * [x] full images of any size, not only the part within a circle (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
 * [x] attenuated `radon` and `backproject`, see the parameter `μ` and this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
 * [x] different weights for each ray

@@ -14,6 +14,7 @@ It offers multithreading and CUDA support, and is **faster than all other librar
 * [x] 2D and 3D arrays
 * [x] parallel rays (`?RadonParallelCircle`)
 * [x] arbitrary rays where the start and end point can be specified, e.g. fan beams (`?RadonFlexibleCircle`)
+* [x] cone beams and arbitrary rays in 3D, specified by 2D start and end points (`?RadonFlexibleCone`)
 * [x] full images of any size, not only the part within a circle (`?RadonParallelRectangle`, `?RadonFlexibleRectangle`)
 * [x] attenuated `radon` and `backproject`, see the parameter `μ` and this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) as reference
 * [x] different weights for each ray
@@ -36,7 +37,8 @@ RadonKA.jl is faster than all of these libraries for 3D arrays with parallel bea
 | [scikit-image](https://scikit-image.org) | CPU, 1 thread | 60x | 22x |
 
 Volume of size `(512, 512, 100)` with 500 angles on a NVIDIA GeForce RTX 3060 and an AMD Ryzen 9 5900X.
-Exceptions on the GPU: for fan beams, our Radon transform is the fastest, but the backprojection of torch-radon is faster (an approximation of the adjoint). 
+Exceptions on the GPU: for fan and cone beams, our Radon transform is the fastest (or about equal to ASTRA), but the backprojection of torch-radon, and of ASTRA and TIGRE for cone beams, is faster. 
+They are approximations, and RadonKA.jl is the fastest one with an exact adjoint.
 With half precision (`Float16`), torch-radon is up to 1.6x faster than RadonKA.jl with `Float32` for parallel beams.
 
 For tomographic printing with absorption, RadonKA.jl calculates the dose 49x (index matched) or 18x (glass vial with refraction) faster than [Dr.TVAM](https://github.com/rgl-epfl/drtvam) 
@@ -122,8 +124,8 @@ You can also join [my conference room](https://epfl.zoom.us/my/wechsler). Give m
 # Similar packages
 
 ## Python
-[TIGRE](https://github.com/CERN/TIGRE), [ASTRA](https://github.com/astra-toolbox/astra-toolbox) and [LEAP](https://github.com/LLNL/LEAP) offer more functionality for classic CT problems, like cone beams, iterative reconstruction algorithms and volumes which are larger than the memory of the GPU.
-[torch-radon](https://github.com/carterbox/torch-radon) (maintained fork) has a PyTorch interface. Its backprojection of fan beams is faster than ours, but not the exact adjoint.
+[TIGRE](https://github.com/CERN/TIGRE), [ASTRA](https://github.com/astra-toolbox/astra-toolbox) and [LEAP](https://github.com/LLNL/LEAP) offer more functionality for classic CT problems, like helical scans, iterative reconstruction algorithms and volumes which are larger than the memory of the GPU.
+[torch-radon](https://github.com/carterbox/torch-radon) (maintained fork) has a PyTorch interface. Its backprojection of fan and cone beams is faster than ours, but not the exact adjoint.
 See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for a comparison.
 
 

@@ -237,6 +237,19 @@ end
         end
     end
 
+    @testset "Type stability" begin
+        geometries = [RadonParallelCircle(8, -3:3), RadonFlexibleCircle(8, -3:3, zeros(7)), RadonParallelRectangle((8, 8)), 
+                      RadonFlexibleRectangle((8, 8), -3:3, zeros(7)), RadonFlexibleCone((8, 8, 2), (0, 0), (-3:3, (0:1)'))]
+        for T in [Float32, Float64], geometry in geometries, μ in [nothing, T(0.1), rand(T, 8, 8, 2)]
+            x = rand(T, 8, 8, 2)
+            sinogram = @inferred radon(x, angles; geometry, μ)
+            @test sinogram isa Array{T, 3}
+            @test (@inferred backproject(sinogram, angles; geometry, μ)) isa Array{T, 3}
+        end
+        @test (@inferred radon(rand(Float32, 8, 8), angles)) isa Matrix{Float32}
+        @test (@inferred backproject_filtered(rand(Float32, 7, length(angles)), angles)) isa Matrix{Float32}
+    end
+
     @testset "Other number types" begin
         array = rand(9, 9)
         geometry = RadonParallelCircle(9, -4:4)

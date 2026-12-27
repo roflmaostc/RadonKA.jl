@@ -730,7 +730,10 @@ function _follow_cone_ray(f::F, geometry, start, stop, μ) where F
     τs = [τa, τb]
     for d in 1:3
         iszero(direction[d]) && continue
-        append!(τs, filter(τ -> τa < τ < τb, [(k + one(T) / 2 - start[d]) / direction[d] for k in 1:geometry.size[d]-1]))
+        for k in 1:geometry.size[d]-1
+            τ = (k + one(T) / 2 - start[d]) / direction[d]
+            τa < τ < τb && push!(τs, τ)
+        end
     end
     sort!(τs)
     I = one(T)

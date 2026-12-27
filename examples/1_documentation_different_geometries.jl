@@ -124,6 +124,20 @@ geometry_source = RadonFlexibleRectangle((200, 300), zeros(31), -300:20:300, dis
 # ╔═╡ a1804c02-1753-467c-b7ba-95b4ce3aea45
 simshow(backproject(ones(31, 1), [0]; geometry=geometry_source))
 
+# ╔═╡ d9807fc2-ff8d-44f4-89ef-e7a4e6a41b44
+md"## Cone beam with a point source and a flat detector
+Each ray is specified by two points in 3D. The detector has 13 × 7 pixels."
+
+# ╔═╡ dc17e8a1-4ec7-4dfa-9b3f-bfa4beec2d4b
+geometry_cone = RadonFlexibleCone((200, 200, 100), (0, 0), (-150:25:150, (-60:20:60)'), distance=(200, 150))
+
+# ╔═╡ 3291a617-1c4c-4cfe-b709-fe6cbf67e7f0
+projection_cone = backproject(ones(13, 1, 7), [0]; geometry=geometry_cone);
+
+# ╔═╡ 1469c075-339a-4f46-98ad-35044ca85c77
+# a slice perpendicular to the rotational axis, and one which contains the axis
+[simshow(projection_cone[:, :, 51]) simshow(ones(200, 5)) simshow(projection_cone[:, 101, :])]
+
 # ╔═╡ 17d64cfb-2aca-4998-8028-cbc8509f5459
 md"# Using Different weighting
 For example, if in your application some rays are stronger than others you can include weight factor array into the API.
@@ -220,6 +234,10 @@ See the other notebooks how to set it up."
 # ╟─f2dbcce2-1878-48c3-966e-8d49e99b37be
 # ╠═f82acb80-af54-4b46-9909-f5e68d982f57
 # ╠═a1804c02-1753-467c-b7ba-95b4ce3aea45
+# ╟─d9807fc2-ff8d-44f4-89ef-e7a4e6a41b44
+# ╠═dc17e8a1-4ec7-4dfa-9b3f-bfa4beec2d4b
+# ╠═3291a617-1c4c-4cfe-b709-fe6cbf67e7f0
+# ╠═1469c075-339a-4f46-98ad-35044ca85c77
 # ╟─17d64cfb-2aca-4998-8028-cbc8509f5459
 # ╠═72209fb0-e671-402a-adc4-bef553d81721
 # ╠═45b82171-c581-4fcf-9695-bc51464a2172

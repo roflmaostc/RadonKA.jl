@@ -37,7 +37,8 @@ function _backproject_filtered(sinogram, θs, geometry, μ, filter::AbstractArra
     return backproject(_filter_sinogram(sinogram, filter), θs; geometry, μ)
 end
 
-_ramp_filter(::Type{T}, n) where T = collect(rr(T, (n,)))
+# distance to the zero frequency, as with `fftshift`
+_ramp_filter(::Type{T}, n) where T = T.(abs.((1:n) .- (n ÷ 2 + 1)))
 
 # multiplies the Fourier transform along the first dimension with the filter
 function _filter_sinogram(sinogram::AbstractArray, filter::AbstractVector)

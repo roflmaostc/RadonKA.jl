@@ -18,4 +18,5 @@ RadonParallelCircle
 RadonFlexibleCircle
 RadonParallelRectangle
 RadonFlexibleRectangle
+RadonFlexibleCone
 ```
