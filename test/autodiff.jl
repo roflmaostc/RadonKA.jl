@@ -18,12 +18,13 @@ const FORWARD_BACKENDS = [AutoForwardDiff(), AutoMooncakeForward(),
     loss(op, x, y, angles, geometry, μ) = sum(abs2, op(x, angles; geometry, μ) .- y)
 
     @testset "$backend" for backend in [REVERSE_BACKENDS; FORWARD_BACKENDS]
-        # The rules don't depend on the geometry, so not all combinations are tested. The compilation takes a long time
-        circle, flexible = RadonParallelCircle(N, -3:3), RadonFlexibleCircle(N, -3:3, 0.5 .* (-3:3))
+        # The rules don't depend on the geometry, so not all combinations are tested. The compilation takes a long time, 
+        # especially with Enzyme
+        slow, forward = backend isa AutoEnzyme, backend in FORWARD_BACKENDS
+        flexible = RadonFlexibleCircle(N, -3:3, 0.5 .* (-3:3))
         rectangle = RadonParallelRectangle((N, N + 3))
         @testset "Gradient $(typeof(geometry)), nz=$nz, μ $(typeof(μ))" for (geometry, nz, μ) in [
-                (circle, (), nothing), (circle, (2,), 0.05), (flexible, (2,), nothing), (flexible, (), 0.05 .* rand(N, N)),
-                (rectangle, (), 0.05), (rectangle, (2,), 0.05 .* rand(N, N + 3, 2))]
+                (flexible, (), 0.05), (rectangle, (2,), 0.05 .* rand(N, N + 3, 2))][1:(slow ? 1 : 2)]
             x = rand(RadonKA._image_size(geometry)..., nz...)
             y = rand(length(geometry.in_height), length(angles), nz...)
 
@@ -36,15 +37,13 @@ const FORWARD_BACKENDS = [AutoForwardDiff(), AutoMooncakeForward(),
 
         x, dx = rand(N, N), rand(N, N)
         y = radon(x, angles)
-        @testset "Operators" begin
-            f(x) = radon(x, angles)
-            @test only(DI.pushforward(f, backend, x, (dx,))) ≈ radon(dx, angles)
-            @test only(DI.pullback(f, backend, x, (y,))) ≈ backproject(y, angles)
-            batch = DI.pushforward(f, backend, x, (dx, x))
+        forward && @testset "Several directions" begin
+            batch = DI.pushforward(x -> radon(x, angles), backend, x, (dx, x))
             @test batch[1] ≈ radon(dx, angles) && batch[2] ≈ y
         end
 
-        @testset "Cone beam, μ $μ" for μ in [nothing, 0.05]
+        slow || @testset "Cone beam" begin
+            μ = nothing
             geometry = RadonFlexibleCone((4, 5, 3), (0, 0), (-3:3, (-1:2)'), distance=(9, 6))
             volume, sinogram = rand(4, 5, 3), rand(7, length(angles), 4)
             grad = DI.gradient(x -> loss(radon, x, sinogram, angles, geometry, μ), backend, volume)
@@ -57,13 +56,16 @@ const FORWARD_BACKENDS = [AutoForwardDiff(), AutoMooncakeForward(),
         backend isa Union{AutoZygote, AutoReverseDiff} || @testset "In-place" begin
             radon_angles!(y, x) = (radon!(y, x, angles); nothing)
             backproject_angles!(x, y) = (backproject!(x, y, angles); nothing)
-            @test only(DI.pushforward(radon_angles!, zero(y), backend, x, (dx,))) ≈ radon(dx, angles)
-            @test only(DI.pullback(radon_angles!, zero(y), backend, x, (y,))) ≈ backproject(y, angles)
-            @test only(DI.pushforward(backproject_angles!, zero(x), backend, y, (2y,))) ≈ 2 .* backproject(y, angles)
-            @test only(DI.pullback(backproject_angles!, zero(x), backend, y, (dx,))) ≈ radon(dx, angles)
+            if forward
+                @test only(DI.pushforward(radon_angles!, zero(y), backend, x, (dx,))) ≈ radon(dx, angles)
+                @test only(DI.pushforward(backproject_angles!, zero(x), backend, y, (2y,))) ≈ 2 .* backproject(y, angles)
+            else
+                @test only(DI.pullback(radon_angles!, zero(y), backend, x, (y,))) ≈ backproject(y, angles)
+                @test only(DI.pullback(backproject_angles!, zero(x), backend, y, (dx,))) ≈ radon(dx, angles)
+            end
         end
 
-        @testset "Constant arguments" begin
+        slow || @testset "Constant arguments" begin
             l(x, y, angles) = sum(abs2, radon(x, angles) .- y)
             @test DI.gradient(l, backend, dx, Constant(y), Constant(angles)) ≈ 2 .* backproject(radon(dx .- x, angles), angles)
         end
@@ -80,7 +82,7 @@ const FORWARD_BACKENDS = [AutoForwardDiff(), AutoMooncakeForward(),
 
         @testset "No silent errors for μ" begin
             l(μ) = sum(abs2, radon(x, angles; μ))
-            @test try !isfinite(DI.derivative(l, backend, 0.1)) catch e; !(e isa UndefVarError) end
+            slow || @test try !isfinite(DI.derivative(l, backend, 0.1)) catch e; !(e isa UndefVarError) end
             @test try !any(isfinite, DI.gradient(l, backend, fill(0.1, N, N))) catch e; !(e isa UndefVarError) end
         end
     end

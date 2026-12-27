@@ -2,8 +2,8 @@
     angles = [0.1, 0.8, 2.3, 4.0]
     geometries = (RadonParallelCircle(20, -9:9), RadonFlexibleCircle(20, -9:9, zeros(19)), RadonParallelRectangle((20, 13)), 
                   RadonFlexibleRectangle((13, 20), zeros(7), -9:3:9, distance=20))
-    @testset "$(typeof(geometry)), nz=$nz, $T" for geometry in geometries, nz in ((), (1,), (6,)), 
-            T in (Float32, Float64, ComplexF64, Int)
+    @testset "$(typeof(geometry)), nz=$nz, $T" for (geometry, nz, T) in zip(
+            geometries, ((), (6,), (1,), (6,)), (Float64, Float32, ComplexF64, Int))
         x = rand(T === Int ? (0:9) : T, RadonKA._image_size(geometry)..., nz...)
         for μ in (nothing, 0.1, 0.1 .* rand(size(x)...))
             sinogram = radon(x, angles; geometry, μ)

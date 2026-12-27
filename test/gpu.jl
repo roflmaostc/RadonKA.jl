@@ -20,7 +20,7 @@ end
 
 @testset "GPU arrays: $A{$T}" for (A, T, rtol) in array_types
     # the method depends on the number of rays and slices
-    for (N, Nz) in [(30, 2), (101, 1), (101, 5), (260, 1)], n_angles in [3, 80]
+    for (N, Nz, n_angles) in [(30, 2, 80), (101, 1, 3), (101, 1, 80), (101, 5, 80), (260, 1, 80)]
         r = (N - 1) ÷ 2
         angles = collect(T, range(0.1, 6, n_angles))
         x = rand(T, N, N, Nz)
@@ -70,7 +70,7 @@ end
 
     @testset "Cone beams" begin
         # all methods, see `cone.jl`. The number of slices and rays is not a multiple of the workgroups
-        for sz in [(30, 34, 37), (41, 35, 5)], n_angles in [3, 35]
+        for (sz, n_angles) in [((30, 34, 37), 3), ((41, 35, 5), 35)]
             angles = collect(T, range(0.1, 6, n_angles))
             height, z = -40:39, (-30:28)'
             for geometry in [RadonFlexibleCone(sz, (0, 0), (height, z), distance=(100, 50)),

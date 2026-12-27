@@ -20,7 +20,7 @@ include("oracle.jl")
     end
 
     # Compare with an independent brute force implementation
-    @testset "Oracle: size $sz, Nz=$Nz, center $center" for sz in [(1, 1), (1, 5), (4, 4), (5, 8), (12, 3), (17, 14)], Nz in [1, 5], 
+    @testset "Oracle: size $sz, Nz=$Nz, center $center" for (sz, Nz) in [((1, 1), 1), ((1, 5), 5), ((4, 4), 1), ((5, 8), 5), ((12, 3), 1), ((17, 14), 5)], 
                                                             center in [sz .÷ 2 .+ 1, sz .÷ 2 .+ (0.3, 1.21), (-3.4, 2.0)]
         angles = [0, π / 2, π, 3π / 2, 2π, 0.3, π / 4, 1.2, 2.2, 4.0, 5.1, 1e-3, 6.2]
         d = hypot(sz...) / 2

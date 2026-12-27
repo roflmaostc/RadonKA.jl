@@ -52,7 +52,8 @@ end
     # rounding errors of the reference decide whether the last pixel is included.
     angles = [0.3, 0, 1.2, 2.2, π / 4, 4.0, 5.1, 1e-3, 6.2]
 
-    @testset "Same as reference: N=$N, Nz=$Nz" for N in [4, 5, 16, 33], Nz in [1, 3, 7, 18]
+    # 1, 4, 8 or 16 slices are processed at once
+    @testset "Same as reference: N=$N, Nz=$Nz" for (N, Nz) in [(4, 1), (5, 3), (33, 7), (16, 18)]
         r = (N - 1) ÷ 2
         array = randn((N, N, Nz))
         weights = randn(2r + 1)
@@ -280,11 +281,11 @@ end
 
     @testset "Gradients" begin
         no_tangent(x) = x ⊢ ChainRulesTestUtils.NoTangent()
-        for N in [5, 10], Nz in [1, 2]
+        for (N, Nz) in [(5, 2), (6, 1)]
             x = randn((N, N, Nz))
             r = (N - 1) ÷ 2
-            for geometry in [RadonParallelCircle(N, -r:r), RadonFlexibleCircle(N, -r:r, 0 .* (-r:r), -r:r), 
-                             RadonParallelRectangle(N, -r:r), RadonFlexibleRectangle(N, -r:r, 2 .* (-r:r))],
+            # the circles are tested in `runtests.jl`
+            for geometry in [RadonParallelRectangle(N, -r:r), RadonFlexibleRectangle(N, -r:r, 2 .* (-r:r))],
                 μ in [nothing, 0.1, rand(N, N, Nz)]
                 args = no_tangent.(([0, π / 4, 2π, 0.1, 2.0], geometry, μ))
                 test_rrule(RadonKA._radon, x, args...)
