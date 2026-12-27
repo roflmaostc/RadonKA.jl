@@ -19,7 +19,7 @@ img = Float32.(testimage("resolution_test_512"))
 
 angles = range(0f0, 2f0π, 500)[begin:end-1]
 
-# 0.015644 seconds
+# 0.015926 seconds
 @time sinogram = radon(img, angles);
 
 # in Pluto or Jupyter
@@ -29,7 +29,7 @@ simshow(sinogram)
 
 ## Backprojection (adjoint Radon transform)
 ```julia
-# 0.017394 seconds
+# 0.017100 seconds
 @time img_backproject = backproject(sinogram, angles);
 
 [simshow(img) simshow(img_backproject)]
@@ -40,7 +40,7 @@ Left is the original image and right the simple backprojection.
 ## Filtered backprojection
 In the absence of noise, the filtered backprojection works well:
 ```julia
-# 0.027191 seconds
+# 0.022454 seconds
 @time img_filtered = backproject_filtered(sinogram, angles);
 
 simshow(img_filtered)
@@ -70,7 +70,7 @@ This is much faster than a loop over the slices.
 ```julia
 volume = randn(Float32, (512, 512, 512))
 
-# 0.994501 seconds
+# 0.886492 seconds
 @time radon(volume, angles);
 ```
 
@@ -81,12 +81,12 @@ using CUDA
 
 img_c = CuArray(img)
 
-# 0.000620 seconds
+# 0.000568 seconds
 CUDA.@time sinogram_c = radon(img_c, angles);
 
 volume_c = CuArray(volume)
 
-# 0.146980 seconds
+# 0.136271 seconds
 CUDA.@time radon(volume_c, angles);
 ```
 
@@ -99,7 +99,7 @@ radon!(sinogram_c, volume_c, angles)
 backproject!(volume_c, sinogram_c, angles)
 ```
 They are as fast as `radon` and `backproject` on a GPU and slightly faster on a CPU. The main advantage is the memory: on the GPU,
-this example allocates only 8 MiB for the Radon transform, instead of 506 MiB.
+this example allocates only 12 MiB for the Radon transform, instead of 510 MiB.
 
 The slices are independent, so a volume which is larger than the memory of the GPU can be split into several parts:
 ```julia

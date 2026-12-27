@@ -23,7 +23,7 @@ A simple and fast Radon and adjoint Radon (backproject) transform implementation
 * [x] simple and extensible API
 
 # Installation
-Requires Julia 1.9
+Requires at least Julia 1.10. For NVIDIA GPUs, additionally install [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl).
 ```julia
 julia> ]add RadonKA
 ```
@@ -35,9 +35,9 @@ using RadonKA, ImageShow, ImageIO, TestImages
 img = Float32.(testimage("resolution_test_512"))
 angles = range(0f0, 2f0π, 500)[begin:end-1]
 
-# 0.015644 seconds
+# 0.015926 seconds
 @time sinogram = radon(img, angles);
-# 0.017394 seconds
+# 0.017100 seconds
 @time img_backproject = backproject(sinogram, angles);
 
 simshow(sinogram)
@@ -45,9 +45,9 @@ simshow(img_backproject)
 
 using CUDA
 img_c = CuArray(img)
-# 0.000620 seconds
+# 0.000568 seconds
 CUDA.@time sinogram_c = radon(img_c, angles);
-# 0.001215 seconds
+# 0.001142 seconds
 CUDA.@time backproject(sinogram_c, angles);
 ```
 

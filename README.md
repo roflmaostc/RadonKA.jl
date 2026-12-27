@@ -28,21 +28,24 @@ RadonKA.jl is faster than all of these libraries for 3D arrays with parallel bea
 
 | | Hardware | Radon | Backprojection |
 |:---|:---|---:|---:|
-| [torch-radon](https://github.com/carterbox/torch-radon) | GPU | 2.1x | 1.8x |
-| [ASTRA](https://github.com/astra-toolbox/astra-toolbox) | GPU | 2.4x | 2.0x |
-| [TIGRE](https://github.com/CERN/TIGRE) | GPU | 3.6x | 2.0x |
-| [LEAP](https://github.com/LLNL/LEAP) | GPU | 6.8x | 3.2x |
-| [ASTRA](https://github.com/astra-toolbox/astra-toolbox) | CPU, 1 thread | 24x | 13x |
-| [scikit-image](https://scikit-image.org) | CPU, 1 thread | 64x | 17x |
+| [torch-radon](https://github.com/carterbox/torch-radon) | GPU | 2.2x | 1.9x |
+| [ASTRA](https://github.com/astra-toolbox/astra-toolbox) | GPU | 2.5x | 2.0x |
+| [TIGRE](https://github.com/CERN/TIGRE) | GPU | 3.6x | 2.1x |
+| [LEAP](https://github.com/LLNL/LEAP) | GPU | 7.0x | 3.3x |
+| [ASTRA](https://github.com/astra-toolbox/astra-toolbox) | CPU, 1 thread | 23x | 16x |
+| [scikit-image](https://scikit-image.org) | CPU, 1 thread | 60x | 22x |
 
 Volume of size `(512, 512, 100)` with 500 angles on a NVIDIA GeForce RTX 3060 and an AMD Ryzen 9 5900X.
-Exceptions on the GPU: for a single 2D image, torch-radon and ASTRA are about as fast. For fan beams, our Radon transform is the fastest, but the backprojection 
-of torch-radon is faster (LEAP is also faster in 2D). With half precision (`Float16`), torch-radon is up to 1.7x faster than RadonKA.jl with `Float32` for parallel beams.
+Exceptions on the GPU: for fan beams, our Radon transform is the fastest, but the backprojection of torch-radon is faster (an approximation of the adjoint). 
+With half precision (`Float16`), torch-radon is up to 1.6x faster than RadonKA.jl with `Float32` for parallel beams.
+
+For tomographic printing with absorption, RadonKA.jl calculates the dose 49x (index matched) or 18x (glass vial with refraction) faster than [Dr.TVAM](https://github.com/rgl-epfl/drtvam) 
+with one sample per pixel, and its adjoint 5x faster. Dr.TVAM can simulate more physical effects like scattering.
+
 See the [benchmark](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark) for all results, and the folder [`benchmark`](benchmark) to run it.
 
 # Installation
-This toolbox runs with CUDA support on Linux, Windows and MacOS!
-Requires at least Julia 1.9
+Requires at least Julia 1.10. For NVIDIA GPUs, additionally install [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl).
 ```julia
 julia> ]add RadonKA
 ```
@@ -54,9 +57,9 @@ using RadonKA, ImageShow, ImageIO, TestImages
 img = Float32.(testimage("resolution_test_512"))
 angles = range(0f0, 2f0π, 500)[begin:end-1]
 
-# 0.015644 seconds
+# 0.015926 seconds
 @time sinogram = radon(img, angles);
-# 0.017394 seconds
+# 0.017100 seconds
 @time img_backproject = backproject(sinogram, angles);
 
 simshow(sinogram)
@@ -64,9 +67,9 @@ simshow(img_backproject)
 
 using CUDA
 img_c = CuArray(img)
-# 0.000620 seconds
+# 0.000568 seconds
 CUDA.@time sinogram_c = radon(img_c, angles);
-# 0.001215 seconds
+# 0.001142 seconds
 CUDA.@time backproject(sinogram_c, angles);
 ```
 <a  href="docs/src/assets/sinogram.png"><img src="docs/src/assets/sinogram.png"  width="300"></a>

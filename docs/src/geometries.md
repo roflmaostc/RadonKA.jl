@@ -76,6 +76,39 @@ simshow(projection_extreme, γ=0.01)
 ![](assets/parallel_geometry_extreme.png)
 
 
+### Refraction at a glass vial
+In tomographic volumetric printing, the resin is in a cylindrical glass vial which refracts the rays.
+The circle is the resin, so only the positions where a ray enters and leaves the resin are required:
+```julia
+# radius of the resin (the radius of the circle) and of the vial in pixels
+R = (N - 1) ÷ 2
+R_vial = 1.05 * R
+
+# a ray with the distance `h` to the center, which is refracted at both surfaces of the glass
+function refract(h; n_glass=1.5, n_resin=1.48)
+    # change of the direction
+    δ = asin(h / R_vial) - asin(h / R_vial / n_glass) + asin(h / R / n_glass) - asin(h / R / n_resin)
+    # distance of the refracted ray to the center, and half of its length within the resin
+    b = h / n_resin
+    c = sqrt(R^2 - b^2)
+    return b * cos(δ) + c * sin(δ), b * cos(δ) - c * sin(δ)
+end
+
+rays = refract.(range(-R_vial, R_vial, 31))
+geometry_vial = RadonFlexibleCircle(N, first.(rays), last.(rays))
+
+projection_vial = backproject(ones(31, 1), angles; geometry=geometry_vial)
+
+simshow(projection_vial)
+```
+![](assets/vial.png)
+
+The rays cross each other, but this does not affect the performance.
+For a real print, use about one ray per pixel (or more if only a few angles are used) and the absorption `μ` of the resin, see [below](#Absorption).
+The absorbed dose is `μ .* backproject(patterns, angles; geometry, μ)`.
+There is a [Pluto notebook](https://github.com/roflmaostc/RadonKA.jl/tree/main/examples/4_Tomographic_Volumetric_Additive_Manufacturing_with_Refraction.jl) which optimizes the patterns.
+
+
 ## `RadonParallelRectangle`
 The rays are parallel and pass the full image, which can have any size.
 
@@ -138,6 +171,8 @@ simshow(projection_weight)
 ## Absorption
 The rays are attenuated with `exp(-μ * x)`, where `x` is the distance to the point where the ray enters the circle or the rectangle. 
 `μ` is in units of 1 / pixel.
+Within a pixel, the attenuation is evaluated at the point where the ray leaves it. So for a constant `μ`, the result is smaller than
+the exact integral by a factor of about `1 - μ / 2`, for example 0.5 % for `μ=0.01`.
 
 ```julia
 projection_exp = backproject(sinogram, angles; geometry=geometry_extreme, μ=0.04)

@@ -1,6 +1,6 @@
 # Benchmark
 All benchmarks were done with an AMD Ryzen 9 5900X (24 threads) and a NVIDIA GeForce RTX 3060 on Ubuntu, with `Float32` and 500 angles.
-RadonKA.jl was used with Julia 1.13.5 and CUDA.jl 6.4.
+RadonKA.jl was used with Julia 1.13.5 and CUDA.jl 6.6.
 
 * 2D: image of size `(1920, 1920)`
 * 3D: volume of size `(512, 512, 100)`
@@ -13,20 +13,20 @@ The sinograms agree with the analytical solution of a smooth phantom, the relati
 ### GPU, parallel beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D | Adjoint mismatch 2D |
 |:---|---:|---:|---:|---:|---:|
-| RadonKA.jl | 11.8 ms | 9.2 ms | **29.4 ms** | **34.9 ms** | < 0.01 % |
-| torch-radon 4.0 | **10.8 ms** | **8.8 ms** | 62.2 ms | 63.5 ms | 6.4 % |
-| ASTRA 2.6 | 11.0 ms | 11.3 ms | 70.6 ms | 68.5 ms | 6.3 % |
-| LEAP 1.26 | 37.2 ms | 28.6 ms | 200.4 ms | 110.4 ms | 0.042 % |
-| TIGRE 3.4, Siddon | 27.6 ms | 70.7 ms | 104.4 ms | 69.5 ms | 21 % |
-| TIGRE 3.4, interpolated | 74.0 ms | 71.0 ms | 257.6 ms | 70.2 ms | 1.4 % |
+| RadonKA.jl | **7.9 ms** | **8.6 ms** | **28.6 ms** | **33.5 ms** | < 0.01 % |
+| torch-radon 4.0 | 10.8 ms | 8.9 ms | 62.2 ms | 63.2 ms | 6.4 % |
+| ASTRA 2.6 | 11.0 ms | 11.4 ms | 70.7 ms | 68.5 ms | 6.3 % |
+| LEAP 1.26 | 37.2 ms | 28.6 ms | 200.3 ms | 110.3 ms | 0.042 % |
+| TIGRE 3.4, Siddon | 27.6 ms | 71.0 ms | 103.8 ms | 69.6 ms | 21 % |
+| TIGRE 3.4, interpolated | 74.0 ms | 71.5 ms | 256.8 ms | 69.8 ms | 1.4 % |
 
 ### GPU, fan beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D | Adjoint mismatch 2D |
 |:---|---:|---:|---:|---:|---:|
-| RadonKA.jl | **14.3 ms** | 82.4 ms | **45.1 ms** | 108.0 ms | < 0.01 % |
-| torch-radon 4.0 | 14.6 ms | **9.5 ms** | 96.6 ms | **65.6 ms** | 12 % |
-| ASTRA 2.6 | 19.3 ms | 119.7 ms | 197.0 ms | 920.6 ms | 12 % |
-| LEAP 1.26 | 80.0 ms | 65.7 ms | 451.3 ms | 465.7 ms | < 0.01 % |
+| RadonKA.jl | **12.5 ms** | 49.0 ms | **46.9 ms** | 92.7 ms | < 0.01 % |
+| torch-radon 4.0 | 14.6 ms | **9.6 ms** | 96.6 ms | **65.6 ms** | 12 % |
+| ASTRA 2.6 | 19.2 ms | 119.7 ms | 201.2 ms | 922.7 ms | 12 % |
+| LEAP 1.26 | 79.8 ms | 65.6 ms | 449.4 ms | 462.8 ms | < 0.01 % |
 
 The input and the result stay on the GPU, so no transfers are included.
 The *adjoint mismatch* is the relative difference between ``\langle A x, A x \rangle`` and ``\langle x, B A x \rangle`` for normally distributed ``x``.
@@ -39,28 +39,29 @@ The fan beam of ASTRA is only available in 2D, so the slices are processed in a 
 ### CPU, parallel beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D |
 |:---|---:|---:|---:|---:|
-| RadonKA.jl, 24 threads | **273.2 ms** | **335.0 ms** | **232.0 ms** | **752.1 ms** |
-| RadonKA.jl, 1 thread | 3.04 s | 2.94 s | 1.96 s | 3.37 s |
-| ASTRA 2.6, `line` | 6.37 s | 5.91 s | 46.97 s | 43.65 s |
-| scikit-image 0.26 | 17.41 s | 10.78 s | 124.47 s | 58.60 s |
+| RadonKA.jl, 24 threads | **244.4 ms** | **390.9 ms** | **212.7 ms** | **306.1 ms** |
+| RadonKA.jl, 1 thread | 3.20 s | 3.06 s | 2.10 s | 2.84 s |
+| ASTRA 2.5, `line` | 6.60 s | 6.12 s | 47.47 s | 44.13 s |
+| scikit-image 0.25 | 17.85 s | 11.36 s | 126.69 s | 62.67 s |
+| SciPy 1.15 | 45.50 s | 45.29 s | 326.16 s | 322.46 s |
 
 ### CPU, fan beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D |
 |:---|---:|---:|---:|---:|
-| RadonKA.jl, 24 threads | **410.3 ms** | **488.6 ms** | **314.3 ms** | **876.1 ms** |
-| RadonKA.jl, 1 thread | 4.90 s | 4.81 s | 3.33 s | 5.85 s |
-| ASTRA 2.6, `line` | 11.15 s | 10.16 s | 82.30 s | 75.43 s |
+| RadonKA.jl, 24 threads | **412.1 ms** | **553.5 ms** | **338.7 ms** | **474.3 ms** |
+| RadonKA.jl, 1 thread | 5.25 s | 5.04 s | 3.56 s | 5.29 s |
+| ASTRA 2.5, `line` | 11.27 s | 10.25 s | 83.09 s | 76.10 s |
 
-ASTRA and scikit-image use a single thread and are called for each slice.
+ASTRA, scikit-image and SciPy use a single thread and are called for each slice. SciPy rotates the image with `scipy.ndimage.rotate`.
 
 ### Half precision
 torch-radon can also store the arrays with 16 bit (`Float16`). RadonKA.jl was measured with `Float32`. For the 3D volume:
 
 | | Radon, parallel | Backprojection, parallel | Radon, fan | Backprojection, fan |
 |:---|---:|---:|---:|---:|
-| RadonKA.jl, `Float32` | 29.4 ms | 34.9 ms | 45.1 ms | 108.0 ms |
-| torch-radon 4.0, `Float32` | 62.2 ms | 63.5 ms | 96.6 ms | 65.6 ms |
-| torch-radon 4.0, `Float16` | **20.9 ms** | **20.7 ms** | **25.1 ms** | **27.9 ms** |
+| RadonKA.jl, `Float32` | 28.6 ms | 33.5 ms | 46.9 ms | 92.7 ms |
+| torch-radon 4.0, `Float32` | 62.2 ms | 63.2 ms | 96.6 ms | 65.6 ms |
+| torch-radon 4.0, `Float16` | **21.1 ms** | **20.9 ms** | **26.2 ms** | **28.4 ms** |
 
 The additional relative error is only about 0.03 %, but values above 65504 overflow. The arrays have to be scaled, and the number of slices has to be a multiple of 4.
 
@@ -68,7 +69,7 @@ The additional relative error is only about 0.03 %, but values above 65504 overf
 Everything is in the folder [`benchmark`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark). It installs all libraries in separate environments:
 ```bash
 cd benchmark
-./run.sh setup julia cpu gpu leap
+./run.sh setup julia cpu gpu leap tvam
 ./run.sh            # small arrays, to try it
 ./run.sh full       # the arrays of this page
 ```
@@ -77,57 +78,74 @@ Matlab R2023a (measured in 2024) needs 0.39 s and 0.37 s in 2D, and 9.0 s and 3.
 
 ## Geometries and absorption
 Comparison of the implementation of version 0.6.3 (left) with the current one (right) for the 3D volume. Both evaluate the same operator.
-The rectangular geometries did not exist before.
+The rectangular geometries did not exist before. *Vial* are parallel rays which are refracted at a [glass vial](geometries.md#Refraction-at-a-glass-vial), so they cross each other.
 It was created with [`geometries.jl`](https://github.com/roflmaostc/RadonKA.jl/tree/main/benchmark/geometries.jl).
 
 ### GPU
 | Geometry | `μ` | Radon | Backprojection |
 |:---|:---|---:|---:|
-| `RadonParallelCircle` | - | 263 ms → 27.6 ms (9.5x) | 635 ms → 38.7 ms (16x) |
-| `RadonParallelCircle` | constant | 319 ms → 30.5 ms (10x) | 642 ms → 56.6 ms (11x) |
-| `RadonParallelCircle` | array | 622 ms → 87.8 ms (7.1x) | 956 ms → 308 ms (3.1x) |
-| `RadonFlexibleCircle` | - | 286 ms → 29.7 ms (9.6x) | 734 ms → 74.6 ms (9.8x) |
-| `RadonFlexibleCircle` | constant | 348 ms → 33 ms (11x) | 744 ms → 86.1 ms (8.6x) |
-| `RadonFlexibleCircle` | array | 599 ms → 98 ms (6.1x) | 1.05 s → 368 ms (2.9x) |
-| `RadonFlexibleCircle`, crossing rays | - | 311 ms → 31.8 ms (9.8x) | 803 ms → 405 ms (2x) |
-| `RadonFlexibleCircle`, crossing rays | constant | 382 ms → 35.4 ms (11x) | 815 ms → 414 ms (2x) |
-| `RadonFlexibleCircle`, crossing rays | array | 459 ms → 106 ms (4.3x) | 1.09 s → 478 ms (2.3x) |
-| `RadonParallelRectangle` | - | 30 ms | 34.9 ms |
-| `RadonParallelRectangle` | constant | 33.7 ms | 293 ms |
-| `RadonParallelRectangle` | array | 108 ms | 364 ms |
-| `RadonFlexibleRectangle` | - | 30.6 ms | 72.8 ms |
-| `RadonFlexibleRectangle` | constant | 34.9 ms | 355 ms |
-| `RadonFlexibleRectangle` | array | 113 ms | 426 ms |
+| `RadonParallelCircle` | - | 270.6 ms → 27.0 ms (10x) | 628.9 ms → 30.6 ms (21x) |
+| `RadonParallelCircle` | constant | 331.3 ms → 30.7 ms (11x) | 643.2 ms → 37.3 ms (17x) |
+| `RadonParallelCircle` | array | 557.9 ms → 94.6 ms (5.9x) | 962.8 ms → 206.8 ms (4.7x) |
+| `RadonFlexibleCircle` | - | 292.7 ms → 29.2 ms (10x) | 730.1 ms → 56.5 ms (13x) |
+| `RadonFlexibleCircle` | constant | 361.0 ms → 33.6 ms (11x) | 743.5 ms → 68.4 ms (11x) |
+| `RadonFlexibleCircle` | array | 538.1 ms → 104.1 ms (5.2x) | 1.06 s → 258.8 ms (4.1x) |
+| `RadonFlexibleCircle`, vial | - | 302.2 ms → 30.4 ms (9.9x) | 769.2 ms → 64.2 ms (12x) |
+| `RadonFlexibleCircle`, vial | constant | 370.7 ms → 35.2 ms (11x) | 780.6 ms → 78.3 ms (10x) |
+| `RadonFlexibleCircle`, vial | array | 466.9 ms → 108.5 ms (4.3x) | 1.08 s → 295.5 ms (3.7x) |
+| `RadonParallelRectangle` | - | 28.9 ms | 34.3 ms |
+| `RadonParallelRectangle` | constant | 33.7 ms | 42.3 ms |
+| `RadonParallelRectangle` | array | 107.6 ms | 233.2 ms |
+| `RadonFlexibleRectangle` | - | 30.8 ms | 62.7 ms |
+| `RadonFlexibleRectangle` | constant | 36.3 ms | 74.8 ms |
+| `RadonFlexibleRectangle` | array | 115.7 ms | 295.0 ms |
 
 ### CPU
 | Geometry | `μ` | Radon | Backprojection |
 |:---|:---|---:|---:|
-| `RadonParallelCircle` | - | 8.48 s → 204 ms (42x) | 8.83 s → 691 ms (13x) |
-| `RadonParallelCircle` | constant | 12.6 s → 395 ms (32x) | 14.5 s → 984 ms (15x) |
-| `RadonParallelCircle` | array | 13.5 s → 5.78 s (2.3x) | 14.9 s → 6.22 s (2.4x) |
-| `RadonFlexibleCircle` | - | 9.55 s → 198 ms (48x) | 9.97 s → 663 ms (15x) |
-| `RadonFlexibleCircle` | constant | 14.2 s → 431 ms (33x) | 15.8 s → 1.02 s (16x) |
-| `RadonFlexibleCircle` | array | 15.3 s → 6.42 s (2.4x) | 16.8 s → 6.96 s (2.4x) |
-| `RadonFlexibleCircle`, crossing rays | - | 10.6 s → 214 ms (50x) | 11.1 s → 664 ms (17x) |
-| `RadonFlexibleCircle`, crossing rays | constant | 15.8 s → 417 ms (38x) | 17.5 s → 1.03 s (17x) |
-| `RadonFlexibleCircle`, crossing rays | array | 16.9 s → 6.96 s (2.4x) | 20.9 s → 7.67 s (2.7x) |
-| `RadonParallelRectangle` | - | 244 ms | 750 ms |
-| `RadonParallelRectangle` | constant | 460 ms | 1.11 s |
-| `RadonParallelRectangle` | array | 7.13 s | 7.49 s |
-| `RadonFlexibleRectangle` | - | 219 ms | 707 ms |
-| `RadonFlexibleRectangle` | constant | 519 ms | 1.15 s |
-| `RadonFlexibleRectangle` | array | 7.67 s | 8.3 s |
+| `RadonParallelCircle` | - | 9.16 s → 189.0 ms (48x) | 11.33 s → 268.3 ms (42x) |
+| `RadonParallelCircle` | constant | 12.90 s → 420.0 ms (31x) | 14.13 s → 531.7 ms (27x) |
+| `RadonParallelCircle` | array | 13.60 s → 1.76 s (7.7x) | 13.29 s → 2.54 s (5.2x) |
+| `RadonFlexibleCircle` | - | 10.38 s → 206.0 ms (50x) | 11.73 s → 294.9 ms (40x) |
+| `RadonFlexibleCircle` | constant | 14.71 s → 467.5 ms (31x) | 16.03 s → 605.1 ms (26x) |
+| `RadonFlexibleCircle` | array | 15.41 s → 1.94 s (8x) | 14.89 s → 2.82 s (5.3x) |
+| `RadonFlexibleCircle`, vial | - | 10.80 s → 200.6 ms (54x) | 12.20 s → 291.3 ms (42x) |
+| `RadonFlexibleCircle`, vial | constant | 15.36 s → 486.7 ms (32x) | 16.77 s → 611.4 ms (27x) |
+| `RadonFlexibleCircle`, vial | array | 15.13 s → 1.95 s (7.8x) | 15.47 s → 2.89 s (5.4x) |
+| `RadonParallelRectangle` | - | 223.6 ms | 299.4 ms |
+| `RadonParallelRectangle` | constant | 502.7 ms | 610.8 ms |
+| `RadonParallelRectangle` | array | 2.13 s | 2.96 s |
+| `RadonFlexibleRectangle` | - | 231.1 ms | 309.0 ms |
+| `RadonFlexibleRectangle` | constant | 528.8 ms | 640.0 ms |
+| `RadonFlexibleRectangle` | array | 2.24 s | 3.30 s |
+
+## Tomographic printing
+Comparison with [Dr.TVAM](https://github.com/rgl-epfl/drtvam) 0.9, a differentiable renderer for tomographic volumetric printing.
+Printing is the backprojection of patterns with absorption, and its adjoint is required for the optimization of the patterns.
+The volume has the size `(511, 511, 100)` and there are 500 angles, one ray per pixel of the projector.
+The dose of both programs differs by 0.06 % (index matched) and 0.26 % (vial).
+
+| | Print, index matched | Print, vial | Adjoint, index matched | Adjoint, vial |
+|:---|---:|---:|---:|---:|
+| RadonKA.jl | **37.3 ms** | **77.3 ms** | **31.1 ms** | **35.0 ms** |
+| Dr.TVAM 0.9, 1 sample per pixel | 1829 ms | 1360 ms | 149 ms | 182 ms |
+| Dr.TVAM 0.9, 4 samples per pixel | 2801 ms | 3401 ms | 564 ms | 724 ms |
+
+Dr.TVAM can also simulate scattering, reflections and vials with other shapes, which is not possible with RadonKA.jl.
+See [Refraction at a glass vial](geometries.md#Refraction-at-a-glass-vial) for the geometry.
 
 ## What limits the performance?
-Measured for the 3D volume on the RTX 3060:
-* **Memory bandwidth:** not the limit. The memory of the GPU is only busy for 26 % (`radon`) and 11 % (`backproject`) of the time, almost everything is read from the caches.
-  `radon` reaches the power limit of the GPU instead.
+Measured on the RTX 3060:
+* **Not the bandwidth of the memory:** the image is processed in blocks which fit into the caches. The memory of the GPU is only busy for 21 % (`radon`) and 10 % (`backproject`) 
+  of the time, and the time per pixel is the same for small and large images.
+* **Not Julia or KernelAbstractions.jl:** the same kernel written with CUDA.jl only is equally fast.
+* **The number of instructions and the L1 cache:** `radon` calculates about 600 billion ray-pixel intersections per second, at the power limit of the GPU.
+  Approximations can be faster, for example interpolation (see the fan beams above) or half precision.
 * **Memory size:** a volume of size `(512, 512, 512)` and its sinogram with 500 angles need 1 GB. Larger volumes can be processed in parts along `z`, see the [tutorial](tutorial.md).
 
 ## Performance tips
 RadonKA.jl selects one of several methods, depending on the backend, the geometry, `μ` and the number of rays.
 * Use `Float32`, and start Julia with several threads if you use the CPU.
 * One 3D array is much faster than a loop over 2D arrays.
-* The backprojection on a GPU is the fastest for equally spaced parallel rays, followed by all other rays which do not cross each other,
-  i.e. `in_height` and `out_height` are sorted in the same direction.
-* A constant `μ` is much faster than an array.
+* Specify equally spaced rays if possible. The backprojection on a GPU is about twice as fast as for other rays.
+* A constant `μ` is much faster than an array, especially for `backproject` on a GPU.
