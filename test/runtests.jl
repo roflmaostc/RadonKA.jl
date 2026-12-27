@@ -3,8 +3,9 @@ using Test
 using FiniteDifferences
 using ChainRulesTestUtils
 using Zygote
+using JLArrays
 
-@testset "RadonKA.jl" begin
+@testset verbose=true "RadonKA.jl" begin
     @testset "Simple radon test" begin
         x = zeros((6,6)); x[4,3] = 1
         @test radon(x, [0, π / 2, π, (3 / 2) * π, 2π]) ≈ [0.0 0.0 0.0 0.0 0.0; 1.0 0.0 0.0 0.0 1.0; 0.0 1.0 0.0 1.0 0.0; 0.0 0.0 1.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0] 
@@ -27,13 +28,26 @@ using Zygote
         @test radon(x, [0], geometry = RadonParallelCircle(5, [+0.5001])) == [0.0;;]
     end
 
+    @testset "radon accepts array wrappers" begin
+        x = randn((8, 8, 4))
+        angles = [0, 0.3, π / 2]
+        @test radon(view(x, :, :, 2:3), angles) ≈ radon(x[:, :, 2:3], angles)
+        @test radon(view(x, :, :, 2), angles) ≈ radon(x[:, :, 2], angles)
+        @test radon(PermutedDimsArray(x, (2, 1, 3)), angles) ≈ radon(permutedims(x, (2, 1, 3)), angles)
+
+        # 2D `backproject` returns a view, chaining both operations has to work
+        sinogram = randn((7, 3))
+        @test radon(backproject(sinogram, angles), angles) ≈ radon(collect(backproject(sinogram, angles)), angles)
+        @test Zygote.gradient(s -> sum(abs2, radon(backproject(s, angles), angles)), sinogram)[1] isa AbstractMatrix{Float64}
+    end
+
     @testset "Simple backproject test" begin
         sinogram = zeros(Float32, (9, 2, 1))
 	    sinogram[5, :, 1] .= 1
         @test backproject(sinogram, [0.0f0, π * 0.5]) ≈ Float32[0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0; 0.0 1.0 1.0 1.0 1.0 2.0 1.0 1.0 1.0 1.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0 0.0;;;] 
 
 
-        @test backproject(sinogram[:, 1, :], Float32[π / 4 + π]) == Float32[0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.96446574 0.0 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 1.4142138 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 1.4142135 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.4142132 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 1.4142137 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 1.4142133 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 1.3486991f-6 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0] 
+        @test backproject(sinogram[:, 1, :], Float32[π / 4 + π]) ≈ Float32[0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.96446574 0.0 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 1.4142138 0.0 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 1.4142135 0.0 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 1.4142132 0.0 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 1.4142137 0.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 1.4142133 0.0 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 1.3486991f-6 0.0; 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0] 
     end
     
     @testset "Simple API test" begin
@@ -57,6 +71,18 @@ using Zygote
         @test ≈(sum(backproject(sinogram, [0], geometry=RadonFlexibleCircle(20, 0.01 .+[-1,0,1], 0.01 .+[-1,0,1]))) + 1, sum(backproject(sinogram, [0], geometry=RadonFlexibleCircle(20, 0.00 .+[-1,0,1], 0.00 .+[-1,0,1]))), rtol=0.001)
     end
 
+    @testset "Rays on grid lines are not lost" begin
+        for T in [Float32, Float64], N in [10, 11, 101]
+            geometry = RadonParallelCircle(N, [-1.5, -0.5, 0.5, 1.5])
+            angles = T[0, π / 2, π, 3π / 2, 2π]
+            sinogram = radon(ones(T, N, N), angles; geometry)
+            @test all(≈(sinogram[:, 1:1]), eachcol(sinogram) .|> c -> reshape(c, :, 1))
+            @test all(>(N - 3), sinogram)
+            # each ray deposits its full length
+            @test sum(backproject(ones(T, 4, 5), angles; geometry)) ≈ sum(sinogram)
+        end
+    end
+
     @testset "Exponential backproject" begin
 	    sinogram = zeros(Float64, (9, 1))
 	    sinogram[5, :] .= 1
@@ -69,6 +95,23 @@ using Zygote
         angles = [π]
         arr = backproject(sinogram, angles, μ=0.1)
         @test exp.(-(1:1:8).* 0.1) ≈ arr[begin+1:end-1, 6][:]
+    end
+
+    @testset "Rays almost parallel to an axis are not truncated" begin
+        for T in [Float32, Float64], N in [17, 33, 257]
+            r = (N - 1) ÷ 2
+            # Skip rays which leave the circle (almost) exactly at the corner of a pixel, they are sensitive to rounding errors
+            heights = filter(h -> abs(rem(sqrt((r + 0.5)^2 - h^2) - 0.5, 1, RoundNearest)) > 0.01, (-r+1:r-1) .+ 0.3)
+            geometry = RadonParallelCircle(N, heights)
+            # N is odd, so the array is symmetric 
+            reference = radon(ones(T, N, N), T[0]; geometry)
+            y = ones(T, length(heights), 1)
+            reference_sum = sum(backproject(y, T[0]; geometry))
+            for angle in [0, π / 2, π, 3π / 2, 2π], δ in [0, 1e-7, -1e-7, 1e-6, -1e-6]
+                @test radon(ones(T, N, N), T[angle + δ]; geometry) ≈ reference rtol=1e-3
+                @test sum(backproject(y, T[angle + δ]; geometry)) ≈ reference_sum rtol=1e-4
+            end
+        end
     end
 
     @testset "Compare with array absorption" begin
@@ -87,6 +130,20 @@ using Zygote
 
     end
 
+
+    @testset "Wrong size of absorption array" begin
+        array = ones((16, 16, 3))
+        sinogram = ones((15, 2, 3))
+        angles = [0, 0.3]
+        for sz in [(16, 16), (8, 8), (16, 16, 1), (15, 15, 3), (16, 16, 4)]
+            @test_throws DimensionMismatch radon(array, angles, μ=ones(sz))
+            @test_throws DimensionMismatch backproject(sinogram, angles, μ=ones(sz))
+        end
+        @test size(radon(array, angles, μ=ones((16, 16, 3)))) == (15, 2, 3)
+        @test size(backproject(sinogram, angles, μ=ones((16, 16, 3)))) == (16, 16, 3)
+        @test size(radon(array[:, :, 1], angles, μ=ones((16, 16)))) == (15, 2)
+        @test size(backproject(sinogram[:, :, 1], angles, μ=ones((16, 16)))) == (16, 16)
+    end
 
     @testset "Compare with theoretical radon" begin
 
@@ -122,6 +179,35 @@ using Zygote
     end
 
 
+    @testset "Complex and integer arrays" begin
+        angles = [0, 0.3, π / 2]
+        for sz in [(8, 8), (8, 8, 3)], μ in [nothing, 0.1, fill(0.1, sz)]
+            x = randn(ComplexF64, sz)
+            sinogram = radon(x, angles; μ)
+            @test real(sinogram) ≈ radon(real(x), angles; μ)
+            @test imag(sinogram) ≈ radon(imag(x), angles; μ)
+            y = randn(ComplexF64, size(sinogram))
+            img = backproject(y, angles; μ)
+            @test real(img) ≈ backproject(real(y), angles; μ)
+            @test imag(img) ≈ backproject(imag(y), angles; μ)
+            # adjoint
+            @test sum(conj.(y) .* sinogram) ≈ sum(conj.(img) .* x)
+
+            fbp = backproject_filtered(y, angles; μ)
+            @test real(fbp) ≈ backproject_filtered(real(y), angles; μ)
+            @test imag(fbp) ≈ backproject_filtered(imag(y), angles; μ)
+        end
+        x = randn(ComplexF64, (8, 8))
+        @test eltype(radon(ComplexF32.(x), angles)) == ComplexF32
+        @test Zygote.gradient(x -> sum(abs2, radon(x, angles)), x)[1] ≈ 2 .* backproject(radon(x, angles), angles)
+
+        for x in [rand(1:10, (8, 8)), rand(Bool, (8, 8)), rand(8, 8) .> 0.5]
+            @test radon(x, angles) ≈ radon(Float64.(x), angles)
+            @test backproject(x[1:7, 1:3], angles) ≈ backproject(Float64.(x[1:7, 1:3]), angles)
+            @test backproject_filtered(x[1:7, 1:3], angles) ≈ backproject_filtered(Float64.(x[1:7, 1:3]), angles)
+        end
+    end
+
     @testset "Filtered Backprojection" begin
     	array3 = zeros((32, 32));
 	    
@@ -142,6 +228,9 @@ using Zygote
         geometry = RadonParallelCircle(32, -15:0.1:15)
         sinogram2 = radon(array3, angles2; geometry)
         @test ≈(backproject_filtered(sinogram2, angles2; geometry, filter=ones((size(sinogram2, 1)))), backproject(sinogram2, angles2; geometry)) 
+        # filter as range
+        filter = range(0, 1, size(sinogram2, 1))
+        @test backproject_filtered(sinogram2, angles2; geometry, filter) ≈ backproject_filtered(sinogram2, angles2; geometry, filter=collect(filter))
     end
 
     @testset "Test gradients" begin
@@ -165,4 +254,13 @@ using Zygote
         end
     end
 
+    include("inplace.jl")
+    include("methods.jl")
+    include("rectangles.jl")
+    include("cone.jl")
+    include("analytical.jl")
+    include("references.jl")
+    include("gpu.jl")
+    include("autodiff.jl")
+    include("performance.jl")
 end

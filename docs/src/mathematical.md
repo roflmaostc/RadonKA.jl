@@ -1,4 +1,4 @@
-# Mathematial background 
+# Mathematical background
 ## Introduction
 The Radon transform [radon1917uber](@cite) is an integral transform which is the foundation
 behind computed tomography (CT).

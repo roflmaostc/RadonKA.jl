@@ -1,65 +1,58 @@
 # RadonKA.jl
-A simple yet sufficiently fast Radon and adjoint Radon (backproject) transform implementation using [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
-
 ```@raw html
-<a  href="assets/logo.png"><img src="assets/logo.png"  width="200"></a>
+<a  href="assets/logo.png"><img src="assets/logo.png"  width="150" alt="Logo of RadonKA.jl"></a>
 ```
 
-[![Build Status](https://github.com/roflmaostc/RadonKA.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/roflmaostc/RadonKA.jl/actions/workflows/CI.yml?query=branch%3Amain)
-[![Coverage](https://codecov.io/gh/roflmaostc/RadonKA.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/roflmaostc/RadonKA.jl) [![Documentation for stable version](https://img.shields.io/badge/docs-stable-blue.svg)](https://roflmaostc.github.io/RadonKA.jl/stable) [![Documentation for development version](https://img.shields.io/badge/docs-main-blue.svg)](https://roflmaostc.github.io/RadonKA.jl/dev)
+A simple and fast Radon and adjoint Radon (backproject) transform for CPUs and GPUs, based on 
+[KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl).
+The rays can be parallel, a fan or cone beam, or completely arbitrary, and they can be attenuated by absorption.
 
+```julia
+using RadonKA
 
-# Quick Overview
-* [x] For 2D and 3D arrays 
-* [x] parallel `radon` and `backproject` (`?RadonParallelCircle`)
-* [x] attenuated `radon` and `backproject` (see the parameter `μ`)
-* [x] arbitrary 2D geometries where starting and endpoint of each ray can be specified (fan beam could be a special case if this) (`?RadonFlexibleCircle`)
-* [x] It is restricted to the incircle of radius `N ÷ 2 - 1` if the array has size `(N, N, N_z)`
-* [x] based on [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl)
-* [x] tested on `CPU()` and `CUDABackend`
-* [x] registered adjoint rules for both `radon` and `backproject`
-* [x] high performance however not ultra high performance
-* [x] simple API
+sinogram = radon(img, angles)
+img_backproject = backproject(sinogram, angles)
+img_filtered = backproject_filtered(sinogram, angles)
+```
+![Image, sinogram, backprojection and filtered backprojection](assets/home_overview.png)
 
-# Installation
-Requires Julia 1.9
+From left to right: `img`, `sinogram`, `img_backproject` and `img_filtered`.
+
+## Installation
+Requires at least Julia 1.10. For NVIDIA GPUs, additionally install [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl).
 ```julia
 julia> ]add RadonKA
 ```
 
-# Simple use
-```julia
-using RadonKA, ImageShow, ImageIO, TestImages
+## Where to start?
+* [Quick start](quickstart.md): the most important functions with images
+* [Tutorial](tutorial.md) and [Geometries, Weights and Absorption](geometries.md): all features in detail
+* [Notebooks](notebooks.md): interactive examples with Pluto.jl
+* [Benchmark](benchmark.md): comparison with ASTRA, torch-radon, TIGRE and others
+* [Developer guide](developer/overview.md): how the package works inside, and how to change it
+* [Function Docstrings](functions.md)
 
-img = Float32.(testimage("resolution_test_512"))
+## Features
 
-angles = range(0f0, 2f0π, 500)[begin:end-1]
+| | |
+|:---|:---|
+| Arrays | 2D and 3D, real, complex and integer, on the CPU (multithreaded) or on the GPU |
+| Parallel rays | [`RadonParallelCircle`](@ref) (default), [`RadonParallelRectangle`](@ref) for full images of any size |
+| Fan beams and arbitrary rays in 2D | [`RadonFlexibleCircle`](@ref), [`RadonFlexibleRectangle`](@ref) |
+| Cone beams and arbitrary rays in 3D | [`RadonFlexibleCone`](@ref) |
+| Attenuated Radon transform | constant or spatially varying [absorption](geometries.md#Absorption) `μ`, see this [paper](https://iopscience.iop.org/article/10.1088/0266-5611/17/1/309/meta) |
+| Weights | one for each ray, see [Weights](geometries.md#Weights) |
+| Adjoint | `backproject` is the exact adjoint of `radon` |
+| Automatic differentiation | Zygote, Enzyme, Mooncake, ForwardDiff and ReverseDiff, see the [tutorial](tutorial.md#Automatic-differentiation) |
+| No allocation of the result | [`radon!`](@ref) and [`backproject!`](@ref) |
 
-# 0.196049 seconds (145 allocations: 1009.938 KiB)
-@time sinogram = radon(img, angles);
+Only `CPU()` and `CUDABackend()` are tested, but the other backends of KernelAbstractions.jl should work too.
 
-# 0.268649 seconds (147 allocations: 1.015 MiB)
-@time backproject = RadonKA.backproject(sinogram, angles);
-
-simshow(sinogram)
-simshow(backproject)
-```
-
-```@raw html
-<a  href="assets/sinogram.png"><img src="assets/sinogram.png"  width="300"></a>
-<a  href="assets/radonka_backproject.png"><img src="assets/radonka_backproject.png"  width="308"></a>
-```
-
-# Examples
-See either the [documentation](https://roflmaostc.github.io/RadonKA.jl/dev/tutorial).
-Otherwise, this [example](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/example_radon_backproject.jl) shows the main features, including CUDA support.
-There is one tutorial about [Gradient Descent optimization](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/CT_with_optimizer.jl).
-Another one covers how the Radon transform is used in [Volumetric Additive Manufacturing](https://github.com/roflmaostc/RadonKA.jl/blob/main/examples/volumetric_printing.jl).
-
-# Development
+## Development
 File an [issue](https://github.com/roflmaostc/RadonKA.jl/issues) on [GitHub](https://github.com/roflmaostc/RadonKA.jl) if you encounter any problems.
+See [Contributing](developer/contributing.md) if you want to change something.
 
-# Citation
+## Citation
 This package was created as part of scientific work. Please consider citing it :)
 ```bibtex
 @article{Wechsler:24,

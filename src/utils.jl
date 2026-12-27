@@ -44,8 +44,11 @@ end
     #tyy = ifelse(tyy != 0, tyy, tyy + sign(ydiff))
     tyy = tyy + sign(ydiff) * (tyy == 0)
     
-    tx = txx / (xdiff)
-    ty = tyy / (ydiff)
+    # if the ray is parallel to an axis it never intersects the grid lines of that axis.
+    # Without the check this is 0 / 0 = NaN for rays which are exactly on a grid line
+    # and the ray would be lost.
+    tx = ifelse(iszero(xdiff), oftype(xdiff, Inf), txx / xdiff)
+    ty = ifelse(iszero(ydiff), oftype(ydiff, Inf), tyy / ydiff)
     # decide which t is smaller, and hence the next step
     t = ifelse(tx > ty, ty, tx)
     
@@ -53,6 +56,21 @@ end
     x = x₀ + t * (xdiff)
     y = y₀ + t * (ydiff)
     return x, y, sign(xdiff), sign(ydiff)
+end
+
+
+"""
+    passed_end(x, y, xend, yend, xdir, ydir)
+
+Check whether the point `(x, y)` on a ray with direction `(xdir, ydir)` reached or passed
+the end point `(xend, yend)`.
+
+The projection onto the ray direction is robust. Comparing the signs of `xend - x` and `yend - y`
+individually is not: if a ray is almost parallel to an axis, rounding errors
+of the minor coordinate flip the sign before the end is reached.
+"""
+@inline function passed_end(x, y, xend, yend, xdir, ydir)
+    return (xend - x) * xdir + (yend - y) * ydir ≤ 0
 end
 
 

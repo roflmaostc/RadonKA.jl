@@ -1,7 +1,6 @@
 module RadonKA
 
 using KernelAbstractions
-using IndexFunArrays
 using FFTW
 using Atomix
 using ChainRulesCore
@@ -12,6 +11,13 @@ include("utils.jl")
 include("radon.jl")
 include("backproject.jl")
 include("backproject_filtered.jl")
+include("reference.jl")
+include("rays.jl")
+include("bands.jl")
+include("pixels.jl")
+include("pixels_flexible.jl")
+include("cone.jl")
+include("chainrules.jl")
 
 
 # PrecompileTools
@@ -31,6 +37,10 @@ include("backproject_filtered.jl")
         backproject(r, Float32.(angles), μ=0.1f0) 
         r = radon(img, angles, μ=0.1) 
         backproject(r, angles, μ=0.1) 
+
+        geometry = RadonParallelRectangle((2, 2))
+        r = radon(Float32.(img), Float32.(angles); geometry) 
+        backproject(r, Float32.(angles); geometry) 
     end
 end
 

@@ -21,28 +21,26 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Checkout this repository
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Install Julia
-              uses: julia-actions/setup-julia@v2
+              uses: julia-actions/setup-julia@v3
               with:
                   version: "1" # This will automatically pick the latest Julia version
 
             - name: Cache Julia artifacts & such
-              uses: julia-actions/cache@v2
+              uses: julia-actions/cache@v3
               with:
                 cache-registries: "true"
 
-            # We set up a folder that Pluto can use to cache exported notebooks. If the notebook file did not change, then Pluto can take the exported file from cache instead of running the notebook.
+            # Cache the exported notebooks. If nothing changed (neither the notebooks nor the package), they don't run again.
             - name: Set up notebook state cache
               uses: actions/cache@v4
               with:
                   path: pluto_state_cache
-                  key: ${{ runner.os }}-pluto_state_cache-v2-${{ hashFiles('**/Project.toml', '**/Manifest.toml', '.github/workflows/*' ) }}-${{ hashFiles('**/*jl') }}
-                  restore-keys: |
-                      ${{ runner.os }}-pluto_state_cache-v2-${{ hashFiles('**/Project.toml', '**/Manifest.toml', '.github/workflows/*' ) }}
+                  key: ${{ runner.os }}-pluto_state_cache-v3-${{ hashFiles('**/Project.toml', '**/Manifest.toml', '.github/workflows/*', '**/*.jl') }}
 
-
+            # One HTML file per notebook, which contains the notebook and all results
             - name: Run & export Pluto notebooks
               run: |
                 julia -e 'using Pkg
@@ -53,18 +51,23 @@ jobs:
 
                   import PlutoSliderServer
 
-                  PlutoSliderServer.github_action(".";
+                  PlutoSliderServer.github_action("examples";
+                    Export_output_dir="notebooks",
                     Export_cache_dir="pluto_state_cache",
-                    Export_baked_notebookfile=false,
-                    Export_baked_state=false,
-                    # more parameters can go here
+                    # only creates the images of the documentation
+                    Export_exclude=["99_docs_example.jl"],
+                    Export_number_of_parallel_tasks=1,
                   )'
 
-
+            # Documenter.jl deploys the documentation to the same branch. Therefore, only the folder `notebooks` is changed,
+            # the history is kept (no `single-commit`), and nothing is overwritten if both deploy at the same time (`force: false`).
+            # The notebooks are available at https://roflmaostc.github.io/RadonKA.jl/notebooks/
             - name: Deploy to gh-pages
-              uses: JamesIves/github-pages-deploy-action@releases/v4
+              uses: JamesIves/github-pages-deploy-action@v4
               with:
                   token: ${{ secrets.GITHUB_TOKEN }}
-                  branch: gh-pages2
-                  folder: .
-                  single-commit: true
+                  branch: gh-pages
+                  folder: notebooks
+                  target-folder: notebooks
+                  clean: true
+                  force: false

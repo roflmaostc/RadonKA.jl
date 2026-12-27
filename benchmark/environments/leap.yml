@@ -1,0 +1,8 @@
+# LEAP requires other versions of the dependencies than torch-radon
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  - numpy
+  - leapct=1.26

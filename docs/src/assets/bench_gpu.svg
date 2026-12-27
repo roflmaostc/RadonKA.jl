@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 512" width="800" height="512" font-family="Helvetica, Arial, sans-serif">
+<rect width="800" height="512" fill="#ffffff"/>
+<text x="16" y="28" font-size="15" fill="#191919" text-anchor="start" font-weight="bold">Time for a volume of size (512, 512, 100) and 500 angles, NVIDIA RTX 3060</text>
+<text x="16" y="48" font-size="13" fill="#666666" text-anchor="start" font-weight="normal">Shorter is better. Each geometry has its own scale.</text>
+<text x="130" y="78" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">Radon transform</text>
+<text x="470" y="78" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">Backprojection</text>
+<text x="16" y="104" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">Parallel beam</text>
+<path d="M130,112 V214" stroke="#c9c8c3" stroke-width="1"/>
+<path d="M470,112 V214" stroke="#c9c8c3" stroke-width="1"/>
+<text x="122" y="125.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">RadonKA.jl</text>
+<path d="M130,114 h31.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#2a78d6"/>
+<text x="171.7" y="125.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">28.6 ms</text>
+<path d="M470,114 h37.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#2a78d6"/>
+<text x="517.8" y="125.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">33.5 ms</text>
+<text x="122" y="146.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">torch-radon</text>
+<path d="M130,135 h73.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="213.6" y="146.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">62.2 ms</text>
+<path d="M470,135 h74.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="554.9" y="146.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">63.2 ms *</text>
+<text x="122" y="167.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">ASTRA</text>
+<path d="M130,156 h84.2 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="224.2" y="167.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">70.7 ms</text>
+<path d="M470,156 h81.5 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="561.5" y="167.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">68.5 ms *</text>
+<text x="122" y="188.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">LEAP</text>
+<path d="M130,177 h246.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="386.0" y="188.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">200.3 ms</text>
+<path d="M470,177 h133.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="613.7" y="188.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">110.3 ms</text>
+<text x="122" y="209.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">TIGRE</text>
+<path d="M130,198 h125.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="265.6" y="209.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">103.8 ms</text>
+<path d="M470,198 h82.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="562.9" y="209.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">69.6 ms *</text>
+<text x="16" y="243" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">Fan beam</text>
+<path d="M130,251 V332" stroke="#c9c8c3" stroke-width="1"/>
+<path d="M470,251 V332" stroke="#c9c8c3" stroke-width="1"/>
+<text x="122" y="264.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">RadonKA.jl</text>
+<path d="M130,253 h8.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#2a78d6"/>
+<text x="148.7" y="264.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">46.9 ms</text>
+<path d="M470,253 h21.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#2a78d6"/>
+<text x="501.1" y="264.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">92.7 ms</text>
+<text x="122" y="285.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">torch-radon</text>
+<path d="M130,274 h22.2 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="162.2" y="285.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">96.6 ms</text>
+<path d="M470,274 h13.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="493.8" y="285.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">65.6 ms *</text>
+<text x="122" y="306.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">ASTRA</text>
+<path d="M130,295 h50.5 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="190.5" y="306.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">201.2 ms</text>
+<path d="M470,295 h246.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="726.0" y="306.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">922.7 ms *</text>
+<text x="122" y="327.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">LEAP</text>
+<path d="M130,316 h117.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="257.8" y="327.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">449.4 ms</text>
+<path d="M470,316 h121.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="601.4" y="327.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">462.8 ms</text>
+<text x="16" y="361" font-size="13" fill="#191919" text-anchor="start" font-weight="bold">Cone beam</text>
+<path d="M130,369 V471" stroke="#c9c8c3" stroke-width="1"/>
+<path d="M470,369 V471" stroke="#c9c8c3" stroke-width="1"/>
+<text x="122" y="382.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">RadonKA.jl</text>
+<path d="M130,371 h25.2 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#2a78d6"/>
+<text x="165.2" y="382.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">166.1 ms</text>
+<path d="M470,371 h47.5 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#2a78d6"/>
+<text x="527.5" y="382.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">292.6 ms</text>
+<text x="122" y="403.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">torch-radon</text>
+<path d="M130,392 h49.2 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="189.2" y="403.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">302.0 ms</text>
+<path d="M470,392 h10.3 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="490.3" y="403.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">81.3 ms *</text>
+<text x="122" y="424.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">ASTRA</text>
+<path d="M130,413 h42.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="182.1" y="424.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">262.1 ms</text>
+<path d="M470,413 h10.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="490.1" y="424.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">80.2 ms *</text>
+<text x="122" y="445.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">TIGRE</text>
+<path d="M130,434 h39.3 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="179.3" y="445.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">245.7 ms</text>
+<path d="M470,434 h12.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="492.1" y="445.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">91.2 ms *</text>
+<text x="122" y="466.5" font-size="13" fill="#191919" text-anchor="end" font-weight="normal">LEAP</text>
+<path d="M130,455 h246.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H130 Z" fill="#b4b2ab"/>
+<text x="386.0" y="466.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">1.42 s</text>
+<path d="M470,455 h111.3 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 H470 Z" fill="#b4b2ab"/>
+<text x="591.3" y="466.5" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">654.9 ms</text>
+<text x="16" y="496" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">* approximation, differs by more than 1 % from the exact adjoint of the Radon transform</text>
+</svg>

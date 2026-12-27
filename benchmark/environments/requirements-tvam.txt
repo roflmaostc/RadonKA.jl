@@ -1,0 +1,5 @@
+# https://github.com/rgl-epfl/drtvam
+drtvam==0.9.0
+# Dr.TVAM 0.9.0 does not work with Mitsuba 3.10
+mitsuba==3.9.1
+numpy
