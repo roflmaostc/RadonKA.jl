@@ -1,6 +1,6 @@
 # The optimized methods have to be faster than the straightforward implementation.
 # In practice, the factor is much larger than required here, so the tests are robust on a busy machine. 
-# See `benchmark/benchmark.jl` for real benchmarks.
+# See the folder `benchmark` for real benchmarks.
 
 @testset "Performance" begin
     N, Nz = 200, 16

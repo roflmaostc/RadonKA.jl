@@ -5,7 +5,7 @@ using ChainRulesTestUtils
 using Zygote
 using JLArrays
 
-@testset "RadonKA.jl" begin
+@testset verbose=true "RadonKA.jl" begin
     @testset "Simple radon test" begin
         x = zeros((6,6)); x[4,3] = 1
         @test radon(x, [0, π / 2, π, (3 / 2) * π, 2π]) ≈ [0.0 0.0 0.0 0.0 0.0; 1.0 0.0 0.0 0.0 1.0; 0.0 1.0 0.0 1.0 0.0; 0.0 0.0 1.0 0.0 0.0; 0.0 0.0 0.0 0.0 0.0] 

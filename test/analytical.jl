@@ -152,6 +152,92 @@
         @test sum(img[hypot.(positions((101, 101))...) .< 40]) ≈ 80 rtol=0.01
     end
 
+    # Rays with arbitrary start and end points
+    @testset "Custom rays" begin
+        N, r = 129, 64
+        positions_1D = -r:r
+        # The rays start at the edge of the outermost pixels
+        R = r + 0.5
+        # A ray enters at the height `h`, is refracted at the surface of a cylinder, and leaves it at `refracted(h, n)`
+        deflection(h, n) = asin(h / R) - asin(h / R / n)
+        refracted(h, n) = h - 2R * cos(asin(h / R / n)) * sin(deflection(h, n))
+        # start and direction of a ray in the coordinate system of the image
+        function start_direction(hin, hout, α)
+            u, v = [cos(α), sin(α)], [-sin(α), cos(α)]
+            start = (sqrt(r^2 - hin^2) + 0.5) * u + hin * v
+            path = -sqrt(r^2 - hout^2) * u + hout * v - start
+            return start, path, hypot(path...)
+        end
+        angles = [0.0, 0.4, 1.3, 2.9, 4.4]
+        h = -60.0:4:60
+        random = [(60 * sin(3i), 60 * cos(5i)) for i in 1:40]
+        rays = [("refraction", collect(h), refracted.(h, 1.5)), ("crossing", collect(h), -0.5 .* h), 
+                ("random", first.(random), last.(random))]
+        μ = 2 / N
+
+        @testset "Line integrals: $name" for (name, hin, hout) in rays
+            object(x, y) = exp(-((x - 13)^2 + (y + 8)^2) / 250) + 0.5 * exp(-((x + 20)^2 + (y - 15)^2) / 150)
+            absorption(x, y) = μ * (1 + 0.5 * sin(x / 20) * cos(y / 25))
+            geometry = RadonFlexibleCircle(N, hin, hout)
+            function integral(hin, hout, α, μ_exact)
+                start, path, len = start_direction(hin, hout, α)
+                n = 2000
+                value = optical_length = 0.0
+                for t in ((1:n) .- 0.5) ./ n
+                    x, y = start + t * path
+                    optical_length += μ_exact(x, y) * len / n
+                    value += object(x, y) * exp(-optical_length) * len / n
+                end
+                return value
+            end
+            img = object.(positions_1D, positions_1D')
+            for (μ_exact, μ_radon) in [(Returns(0.0), nothing), (Returns(μ), μ), (absorption, absorption.(positions_1D, positions_1D'))]
+                exact = [integral(a, b, α, μ_exact) for (a, b) in zip(hin, hout), α in angles]
+                sinogram = radon(img, angles; geometry, μ=μ_radon)
+                # The intensity is evaluated at the end of a pixel, hence the value is slightly too small
+                @test sinogram ≈ exact rtol=(isnothing(μ_radon) ? 4e-3 : 1e-2)
+            end
+        end
+
+        # Tomographic printing: Absorbed light in a vial. In contrast to the line integrals, the density of the rays matters.
+        @testset "Dose in a vial with n=$n, μ=$μ" for n in (1.0, 1.5), μ in (0.0, 2 / N)
+            pattern(h, α) = (1 + 0.6 * cos(h / 7 + 3α)) * exp(-(h / 45)^4)
+            angles = range(0, 2π, 101)[1:end-1]
+            # the ray `h` which passes the point `(u, v)` in the coordinate system of the detector
+            distance(h, u, v) = (δ = deflection(h, n); (v - h) * cos(δ) - (u - sqrt(R^2 - h^2)) * sin(δ))
+            function find_ray(u, v)
+                lo, hi = -R * 0.9999, R * 0.9999
+                for _ in 1:50
+                    mid = (lo + hi) / 2
+                    distance(mid, u, v) > 0 ? (lo = mid) : (hi = mid)
+                end
+                return (lo + hi) / 2
+            end
+            function dose(x, y)
+                return sum(angles) do α
+                    u, v = x * cos(α) + y * sin(α), -x * sin(α) + y * cos(α)
+                    h = find_ray(u, v)
+                    # rays per area
+                    density = 2e-4 / abs(distance(h + 1e-4, u, v) - distance(h - 1e-4, u, v))
+                    pattern(h, α) * density * exp(-μ * hypot(u - sqrt(R^2 - h^2), v - h))
+                end
+            end
+            points = [(i, j) for i in -30:5:30, j in -30:5:30]
+            exact = [dose(p...) for p in points]
+            errors = map((1, 0.2)) do spacing
+                h = -r:spacing:r
+                geometry = RadonFlexibleCircle(N, h, n == 1 ? h : refracted.(h, n))
+                # light which is absorbed by a pixel
+                img = spacing .* backproject(pattern.(h, angles'), angles; geometry, μ=iszero(μ) ? nothing : μ)
+                values = [img[(p .+ r .+ 1)...] for p in points]
+                sqrt(sum(abs2, values .- exact) / sum(abs2, exact))
+            end
+            @test errors[1] < 0.04
+            # the absorption is evaluated at the end of each pixel, so the dose is too small by a factor of `exp(-μ * 0.5)`
+            @test errors[2] < 0.003 + 0.5 * μ
+        end
+    end
+
     @testset "Filtered backprojection" begin
         sz = (60, 90)
         X, Y = positions(sz)

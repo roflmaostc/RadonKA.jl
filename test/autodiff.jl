@@ -18,9 +18,12 @@ const FORWARD_BACKENDS = [AutoForwardDiff(), AutoMooncakeForward(),
     loss(op, x, y, angles, geometry, μ) = sum(abs2, op(x, angles; geometry, μ) .- y)
 
     @testset "$backend" for backend in [REVERSE_BACKENDS; FORWARD_BACKENDS]
-        geometries = (RadonParallelCircle(N, -3:3), RadonFlexibleCircle(N, -3:3, 0.5 .* (-3:3)), RadonParallelRectangle((N, N + 3)))
-        @testset "Gradient $(typeof(geometry)), nz=$nz, μ $(typeof(μ))" for geometry in geometries, nz in ((), (2,)),
-                μ in (nothing, 0.05, 0.05 .* rand(RadonKA._image_size(geometry)..., nz...))
+        # The rules don't depend on the geometry, so not all combinations are tested. The compilation takes a long time
+        circle, flexible = RadonParallelCircle(N, -3:3), RadonFlexibleCircle(N, -3:3, 0.5 .* (-3:3))
+        rectangle = RadonParallelRectangle((N, N + 3))
+        @testset "Gradient $(typeof(geometry)), nz=$nz, μ $(typeof(μ))" for (geometry, nz, μ) in [
+                (circle, (), nothing), (circle, (2,), 0.05), (flexible, (2,), nothing), (flexible, (), 0.05 .* rand(N, N)),
+                (rectangle, (), 0.05), (rectangle, (2,), 0.05 .* rand(N, N + 3, 2))]
             x = rand(RadonKA._image_size(geometry)..., nz...)
             y = rand(length(geometry.in_height), length(angles), nz...)
 

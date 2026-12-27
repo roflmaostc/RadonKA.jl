@@ -2,15 +2,15 @@
 # Compare all of them with the straightforward implementation in `reference.jl`.
 
 # The methods write into an existing array. NaN ensures that all previous values are overwritten
-function out_of_place(radon_method!::Function)
+function out_of_place(radon_method!::Function, args...)
     return function (img, angles, weights, geometry, μ)
         sinogram = fill!(similar(img, (length(weights), length(angles), size(img, 3))), NaN)
-        radon_method!(sinogram, img, angles, weights, geometry, μ)
+        radon_method!(sinogram, img, angles, weights, geometry, μ, args...)
         return sinogram
     end
 end
 
-function out_of_place(backproject_method!::Function, args)
+function out_of_place_adjoint(backproject_method!::Function, args...)
     return function (sinogram, angles, weights, geometry, μ)
         img = fill!(similar(sinogram, (RadonKA._image_size(geometry)..., size(sinogram, 3))), NaN)
         backproject_method!(img, sinogram, angles, weights, geometry, μ, args...)
@@ -18,21 +18,33 @@ function out_of_place(backproject_method!::Function, args)
     end
 end
 
-all_radon_methods() = map(out_of_place, (RadonKA._radon_packed!, RadonKA._radon_direct!))
+# the last ones process the image in several small bands
+all_radon_methods() = [out_of_place(RadonKA._radon_packed!), 
+                       out_of_place(RadonKA._radon_direct!), 
+                       out_of_place(RadonKA._radon_packed!, Val(4), 5), 
+                       out_of_place(RadonKA._radon_packed!, Val(1), 2)]
 
 # all methods which support this geometry
 function all_backproject_methods(geometry, μ, ::Type{T}) where T
     methods = Any[(RadonKA._backproject_direct!, ()), 
                   (RadonKA._backproject_lockstep!, ()),
+                  (RadonKA._backproject_lockstep!, (3,)),
                   (RadonKA._backproject_private!, (1,)),
                   (RadonKA._backproject_private!, (3,))]
-    if isnothing(μ) || (μ isa Number && geometry isa RadonKA.RadonCircle)
+    if !(μ isa AbstractArray)
+        push!(methods, (RadonKA._backproject_bands!, ()))
+        push!(methods, (RadonKA._backproject_bands!, (Val(1),)))
         spacing = RadonKA._equal_spacing(geometry, T)
         isnothing(spacing) || push!(methods, (RadonKA._backproject_pixels!, spacing))
-        order = RadonKA._ray_order(geometry)
-        isnothing(order) || push!(methods, (RadonKA._backproject_pixels_flexible!, (order,)))
+        push!(methods, (RadonKA._backproject_pixels_flexible!, ()))
     end
-    return [out_of_place(method!, args) for (method!, args) in methods]
+    return [out_of_place_adjoint(method!, args...) for (method!, args) in methods]
+end
+
+# exit height of a ray which is refracted at a cylinder with radius r and refractive index n
+function refracted(h, r, n)
+    α, β = asin(h / r), asin(h / r / n)
+    return r * sin(α - 2 * (α - β))
 end
 
 @testset "Internal methods" begin
@@ -64,7 +76,12 @@ end
                       # some rays are identical
                       RadonFlexibleCircle(N, repeat(random, inner=2), repeat(random, inner=2)),
                       # rays cross each other
-                      RadonFlexibleCircle(N, -r:r, 0.9 .* (r:-1:-r))]
+                      RadonFlexibleCircle(N, -r:r, 0.91 .* (r:-1:-r)),
+                      # the refraction at a vial, the outer rays cross each other
+                      RadonFlexibleCircle(N, -r:r, refracted.(-r:r, r, 1.5)),
+                      RadonFlexibleCircle(N, r:-1:-r, refracted.(r:-1:-r, r, 1.5), weights),
+                      # completely random
+                      RadonFlexibleCircle(N, r .* (2 .* rand(3r) .- 1), r .* (2 .* rand(3r) .- 1))]
         for geometry in geometries, μ in [nothing, 0.07, 0.2 .* rand(N, N, Nz)]
             sinogram = RadonKA._radon_reference(array, angles, geometry, μ)
             y = randn(size(sinogram))
@@ -82,14 +99,62 @@ end
         end
     end
 
-    @testset "Order of the rays" begin
-        @test RadonKA._ray_order(RadonFlexibleCircle(9, -4:4, zeros(9))) === false
-        @test RadonKA._ray_order(RadonFlexibleCircle(9, 4:-1:-4, zeros(9))) === true
-        @test isnothing(RadonKA._ray_order(RadonFlexibleCircle(9, -4:4, 4:-1:-4)))
-        @test RadonKA._ray_order(RadonFlexibleRectangle(9, -4:4, -4:4)) === false
-        # the focus is outside of the image, or in the center
-        @test RadonKA._ray_order(RadonFlexibleRectangle(9, zeros(9), -4:4, distance=20)) === false
-        @test isnothing(RadonKA._ray_order(RadonFlexibleRectangle(9, zeros(9), -4:4, distance=(0, 20))))
+    @testset "Several bands" begin
+        for N in [128, (70, 201), (150, 63)], μ in [nothing, 0.01], crossing in [false, true]
+            h = range(-31, 30, 151)
+            out_height = crossing ? -0.7 .* h : h
+            geometry = N isa Int ? RadonFlexibleCircle(N, h, out_height) : RadonFlexibleRectangle(N, h, out_height)
+            array, y = randn(RadonKA._image_size(geometry)..., 21), randn(151, length(angles), 21)
+            methods = all_backproject_methods(geometry, μ, Float64)
+            img = first(methods)(y, angles, ones(151), geometry, μ)
+            for method in methods[2:end]
+                @test method(y, angles, ones(151), geometry, μ) ≈ img
+            end
+            for method in all_radon_methods()
+                @test sum(method(array, angles, ones(151), geometry, μ) .* y) ≈ sum(array .* img)
+            end
+        end
+    end
+
+    @testset "Exponential function" begin
+        for T in [Float32, Float64], K in [1, 4, 8, 16]
+            x = T.(range(-86, 87, 16 * 1000))
+            y = reinterpret(T, RadonKA._exp.(reinterpret(NTuple{K, T}, x)))
+            @test all(@. abs(y - exp(big(x))) < eps(y))
+            @test RadonKA._exp(ntuple(k -> k == 1 ? T(-Inf) : T(0), Val(K))) == ntuple(k -> k == 1 ? T(0) : T(1), Val(K))
+            @test all(iszero, RadonKA._exp(ntuple(_ -> T(-1000), Val(K))))
+        end
+    end
+
+    @testset "Opaque pixels" begin
+        # no light behind the pixels with an infinite absorption
+        μ = zeros(16, 16, 9)
+        μ[8, 4:12, :] .= Inf
+        for μ in [μ, Float32.(μ)]
+            img = backproject(ones(eltype(μ), 15, 1, 9), [0]; μ)
+            @test all(isfinite, img)
+            @test all(iszero, img[1:8, 6:11, :]) || all(iszero, img[8:end, 6:11, :])
+            @test all(img[9:12, 6:11, :] .≈ 1) || all(img[4:7, 6:11, :] .≈ 1)
+        end
+    end
+
+    @testset "Lookup table for the rays" begin
+        # number of groups of contiguous rays which are at the same position. `nothing` if there are too many
+        function n_layers(in_height, out_height, N=101, r=50.0)
+            par = RadonKA.FlexibleParameters((51.0, 51.0), r, nothing, r, 1e-12, Int32(length(in_height)), Int32(16 * 7), nothing)
+            lines = RadonKA._similar_packed(in_height, RadonKA.Packed{4, Float64}, (length(in_height) + 1,))
+            RadonKA.flexible_rays_kernel!(RadonKA.KernelAbstractions.CPU())(lines, RadonKA._align(similar(lines)), in_height, out_height, RadonKA.CircleRegion(r), length(in_height), 
+                                                 ndrange=length(lines))
+            lookup = RadonKA._flexible_lookup(lines, par)
+            return isnothing(lookup) ? nothing : length(lookup) ÷ (16 * 7)^2
+        end
+        h = collect(-50.0:50)
+        @test n_layers(h, h) == 1
+        # the rays only cross outside of the circle
+        @test n_layers(reverse(h), 0.3 .* reverse(h)) ≤ 2
+        @test n_layers(h, zeros(101)) ≤ 2
+        @test 1 < n_layers(h, refracted.(h, 50, 1.5)) ≤ 3
+        @test isnothing(n_layers(50 .* sin.(1:700), 50 .* cos.(1:700)))
     end
 
     @testset "Float32 is as accurate as the reference" begin

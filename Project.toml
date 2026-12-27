@@ -1,7 +1,7 @@
 name = "RadonKA"
 uuid = "86de8297-835b-47df-b249-c04e8db91db5"
 authors = ["Felix Wechsler (roflmaostc) <fxw+git@mailbox.org>"]
-version = "0.6.3"
+version = "0.7.0"
 
 [deps]
 Atomix = "a9b6321e-bd34-4604-b9c9-b65b8de01458"
@@ -27,14 +27,14 @@ RadonKAReverseDiffExt = "ReverseDiff"
 Atomix = "1"
 ChainRulesCore = "1"
 EnzymeCore = "0.8"
-FFTW = "1.7, 1.8"
+FFTW = "1.7"
 ForwardDiff = "0.10, 1"
 IndexFunArrays = "0.2"
-KernelAbstractions = "0.9"
+KernelAbstractions = "0.9, 0.10"
 Mooncake = "0.5"
 PrecompileTools = "1.2"
 ReverseDiff = "1"
-julia = "1"
+julia = "1.10"
 
 [extras]
 ChainRulesTestUtils = "cdddcdb0-9152-4a09-a978-84456f9df70a"

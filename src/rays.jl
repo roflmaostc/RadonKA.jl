@@ -13,6 +13,7 @@
 #        For `backproject`, atomic operations are required. They are cheap if neighbouring rays update neighbouring pixels
 #        at the same time, see `_march_lockstep`.
 #     - `private`: only for `backproject` on the CPU. Each task has its own buffer, so no atomic operations are required.
+#     - `bands`: only for `backproject` on the CPU, see `bands.jl`. Each task updates another part of the image.
 
 # Number of slices which are processed at once by `_radon_packed`.
 _slices_radon(backend, Nz) = Nz == 1 ? Val(1) : Val(4)
@@ -37,6 +38,17 @@ const Packed{K, T} = NTuple{K, VecElement{T}}
 # K = 1: each element stores a pixel and its successor, so only one load is required
 _packed_type(::Val{1}, ::Type{T}) where T = Packed{2, T}
 _packed_type(::Val{K}, ::Type{T}) where {K, T} = Packed{K, T}
+
+# `similar` for packed elements, which have to be aligned to their size. The memory of small arrays is only aligned to 16 bytes. 
+# This is not sufficient for the CPU with KernelAbstractions 0.10. The memory of larger ones is aligned to 64 bytes.
+_similar_packed(prototype, ::Type{P}, dims::Tuple) where P = _align(similar(prototype, P, dims))
+_align(A) = A
+function _align(A::Array{P}) where P
+    sizeof(A) ≥ 4096 && return A
+    # it keeps the memory
+    data = resize!(Vector{P}(undef, 4096 ÷ sizeof(P)), length(A))
+    return reshape(data, size(A))
+end
 
 @inline function _load_first(A, o, ::Val{1})
     @inbounds x = A[o]
@@ -248,6 +260,34 @@ end
 
 
 # ---------------------------------------------------------------------------------------------
+# Exponential function for several slices. In contrast to `exp` of Base, there are no branches and hence the compiler can vectorize it
+# for CPUs. The error is smaller than 1 ulp. Valid for x < 88, results below 1e-37 (`Float32`) are 0.
+
+# 1 / log(2), -log(2) split into two parts, see `_nearest`, number of bits of the mantissa, smallest x, coefficients of the polynomial
+@inline _exp_constants(::Type{Float32}) = (1.442695f0, -0.693145751953125f0, -1.428606765330187f-6, 1.5f0 * 2f0^23, Int32(23), -87f0, 
+    (1f0, 1f0, 0.5f0, 0.16666667f0, 0.041666217f0, 0.008333249f0, 0.001394858f0, 0.00019924171f0))
+@inline _exp_constants(::Type{Float64}) = (1.4426950408889634, -0.6931471805599453, -2.3190468138462996e-17, 1.5 * 2.0^52, Int64(52), -708.0, 
+    (1.0, 1.0, 1 / 2, 1 / 6, 1 / 24, 1 / 120, 1 / 720, 1 / 5040, 1 / 40320, 1 / 362880, 1 / 3628800, 1 / 39916800, 1 / 479001600, 1 / 6227020800))
+
+# `evalpoly` for a tuple
+@inline _horner(x::NTuple{K}, c::Tuple{Any}) where K = ntuple(_ -> c[1], Val(K))
+@inline _horner(x::NTuple, c::Tuple) = @inline map((x, p) -> muladd(x, p, c[1]), x, _horner(x, Base.tail(c)))
+
+# GPUs process at most 4 slices at once, and their `exp` is faster
+@inline _exp(x::Union{NTuple{1, T}, NTuple{4, T}}) where T = @inline map(exp, x)
+@inline function _exp(x::NTuple{K, T}) where {K, T}
+    inv_log2, log2_hi, log2_lo, shift, bits, xmin, coefficients = _exp_constants(T)
+    # exp(x) = 2^n * exp(r), where `n` is stored in the last bits of `m`. See `_nearest`
+    m = @inline map(x -> muladd(ifelse(x < xmin, xmin, x), inv_log2, shift), x)
+    r = @inline map((x, m) -> muladd(m - shift, log2_lo, muladd(m - shift, log2_hi, ifelse(x < xmin, xmin, x))), x, m)
+    p = _horner(r, coefficients)
+    # add `n` to the exponent
+    return @inline map((x, p, m) -> ifelse(x < xmin, zero(T), 
+                                           reinterpret(T, reinterpret(typeof(bits), p) + (reinterpret(typeof(bits), m) << bits))), x, p, m)
+end
+
+
+# ---------------------------------------------------------------------------------------------
 # absorption
 # `_attenuate` converts the length within the lower and the upper pixel of a slab into weights.
 # `up` indicates whether the ray first crosses the lower pixel. `length` is `nothing` if the slab is fully crossed.
@@ -271,9 +311,13 @@ end
 @inline _prepare(a::ConstantAbsorption, ℓ) = RayAbsorption(a.μ * ℓ, exp(-a.μ * ℓ))
 @inline _prepare(μ, ℓ) = ArrayAbsorption(μ, ℓ)
 
-@inline _initial_intensity(::NoAbsorption, ::Val{K}, ::Type{T}) where {K, T} = nothing
-@inline _initial_intensity(::RayAbsorption, ::Val{K}, ::Type{T}) where {K, T} = one(T)
-@inline _initial_intensity(::ArrayAbsorption, ::Val{K}, ::Type{T}) where {K, T} = ntuple(_ -> one(T), Val(K))
+# Intensity at the distance `τ`. It is only known in advance if the absorption is constant, otherwise it is `I₀`
+@inline _start_intensity(::NoAbsorption, I₀, τ) = nothing
+@inline _start_intensity(a::RayAbsorption, I₀, τ) = exp(-a.m * τ)
+@inline _start_intensity(::ArrayAbsorption, I₀, τ) = I₀
+# intensity at the entrance
+@inline _initial_intensity(::Union{NoAbsorption, ConstantAbsorption}, ::Val{K}, ::Type{T}) where {K, T} = nothing
+@inline _initial_intensity(μ, ::Val{K}, ::Type{T}) where {K, T} = ntuple(_ -> one(T), Val(K))
 
 @inline _attenuate(::NoAbsorption, I, row, i, length, wlo, whi, up, K) = wlo, whi, I
 
@@ -287,8 +331,8 @@ end
 @inline function _attenuate(a::ArrayAbsorption, I, row, i, length, wlo::T, whi::T, up, K) where T
     μlo, μhi = _load_two(a.μ, row, i, K)
     Ione = @inline map(one, I)
-    flo = wlo > 0 ? (@inline map(μ -> exp(-μ * wlo * a.ℓ), μlo)) : Ione
-    fhi = whi > 0 ? (@inline map(μ -> exp(-μ * whi * a.ℓ), μhi)) : Ione
+    flo = wlo > 0 ? _exp(@inline map(μ -> -μ * wlo * a.ℓ, μlo)) : Ione
+    fhi = whi > 0 ? _exp(@inline map(μ -> -μ * whi * a.ℓ, μhi)) : Ione
     Iend = @inline map((I, a, b) -> I * a * b, I, flo, fhi)
     Wlo = @inline map((I, Iend, a) -> wlo * ifelse(up, I * a, Iend), I, Iend, flo)
     Whi = @inline map((I, Iend, b) -> whi * ifelse(up, Iend, I * b), I, Iend, fhi)
@@ -328,64 +372,83 @@ end
     return ifelse(σ > 0, grid_line - Int32(1), grid_line)
 end
 
+# The image can be processed in several bands of slabs, see `BAND_SIZE`. This is the full image
+const FULL_IMAGE = (typemin(Int32) ÷ Int32(2), typemax(Int32) ÷ Int32(2))
+
+# The slabs of a band are counted in marching direction, so each ray passes the bands in the correct order
+@inline _marching_index(slab, σ, n_slabs) = ifelse(σ > 0, slab, n_slabs + Int32(1) - slab)
+
+# Follow the ray within the slabs `band[1]:band[2]`. Returns the new state and the intensity at the end of the band.
+# `I₀` is the intensity at the begin of the band, only required for `ArrayAbsorption`.
 # `P` is the distance in memory between two slabs, `row₀` the offset of the slab 0. `n_slabs` is the size of the image.
-@inline function _march(op::F, state, absorption, P::Int32, row₀::Int32, n_slabs::Int32, first_dominant, params, 
+@inline function _march(op::F, state, I₀, absorption, P::Int32, row₀::Int32, band, n_slabs::Int32, first_dominant, params, 
                         p::T, q, σ, g, ℓ, φ, τend, K) where {F, T}
     absorption = _prepare(absorption, ℓ)
-    I = _initial_intensity(absorption, K, T)
     midp, midq = first_dominant ? params.mid : reverse(params.mid)
-    row = _first_slab(p + midp, σ, φ) * P + row₀
+    # The first slab of the ray is 0, it is followed by `n` full slabs and the last one
+    slab₀ = _first_slab(p + midp, σ, φ)
+    n = τend > φ ? floor(τend - φ) : -one(T)
+    first, last = band .- _marching_index(slab₀, σ, n_slabs)
+    hits_band = last ≥ 0 && first ≤ n + 1
+    first = max(first, Int32(0))
+    I = _start_intensity(absorption, I₀, max(zero(T), φ + T(first) - one(T)))
+    hits_band || return state, I
+
+    row = (slab₀ + ifelse(σ > 0, first, -first)) * P + row₀
     step = ifelse(σ > 0, P, -P)
     q += midq
     # deterministic result for rays which are exactly on a grid line
     q = ifelse(iszero(g), floor(q + params.tol) + T(0.5), q)
     ginv = ifelse(iszero(g), zero(T), inv(abs(g)))
 
-    state, I = _partial_slab(op, state, I, absorption, row, q, g, ginv, zero(T), min(φ, τend), K)
-    τend > φ || return state
-
-    n = floor(τend - φ)
-    row += step
+    if first == 0
+        state, I = _partial_slab(op, state, I, absorption, row, q, g, ginv, zero(T), min(φ, τend), K)
+        row += step
+    end
     # Lower end of the ray within the first full slab. Shifted by 1/2 to use `_nearest` instead of `floor`
     qlo = muladd(g, φ, q) + min(g, zero(T)) - T(0.5)
     # The weight of the upper pixel is `max(0, (f + 1/2 + abs(g) - 1) / abs(g))`
     bias = ifelse(iszero(g), zero(T), one(T) - ginv / 2)
 
-    k = zero(T)
+    k = T(max(first - Int32(1), Int32(0)))
+    k_end = min(n, T(last))
     # unrolled to reduce the loop overhead
-    while k + T(4) ≤ n
+    while k + T(4) ≤ k_end
         Base.Cartesian.@nexprs 4 u -> begin
             state, I = _full_slab(op, state, I, absorption, row, k, qlo, g, ginv, bias, K)
             row += step
             k += one(T)
         end
     end
-    while k < n
+    while k < k_end
         state, I = _full_slab(op, state, I, absorption, row, k, qlo, g, ginv, bias, K)
         row += step
         k += one(T)
     end
-    state, _ = _partial_slab(op, state, I, absorption, row, q, g, ginv, φ + n, max(φ + n, τend), K)
-    return state
+    if 0 ≤ n < last
+        state, I = _partial_slab(op, state, I, absorption, row, q, g, ginv, φ + n, max(φ + n, τend), K)
+    end
+    return state, I
 end
 
 # Same as `_march`, but all rays pass a slab at the same iteration. 
 # Hence, neighbouring rays of a workgroup access neighbouring pixels at the same time, and the GPU merges them.
-@inline function _march_lockstep(op::F, state, absorption, P::Int32, row₀::Int32, n_slabs::Int32, first_dominant, params, 
+@inline function _march_lockstep(op::F, state, I₀, absorption, P::Int32, row₀::Int32, band, n_slabs::Int32, first_dominant, params, 
                                  p::T, q, σ, g, ℓ, φ, τend, K) where {F, T}
     absorption = _prepare(absorption, ℓ)
-    I = _initial_intensity(absorption, K, T)
     midp, midq = first_dominant ? params.mid : reverse(params.mid)
-    first_slab = _first_slab(p + midp, σ, φ)
+    slab₀ = _first_slab(p + midp, σ, φ)
+    first, last = max(band[1], Int32(1)), min(band[2], n_slabs)
     # number of slabs before the ray starts
-    n_before = ifelse(σ > 0, first_slab - Int32(1), n_slabs - first_slab)
-    row = ifelse(σ > 0, Int32(1), n_slabs) * P + row₀
+    n_before = _marching_index(slab₀, σ, n_slabs) - first
+    row = _marching_index(first, σ, n_slabs) * P + row₀
     step = ifelse(σ > 0, P, -P)
     q += midq
     q = ifelse(iszero(g), floor(q + params.tol) + T(0.5), q)
     ginv = ifelse(iszero(g), zero(T), inv(abs(g)))
+    I = _start_intensity(absorption, I₀, max(zero(T), φ - T(n_before) - one(T)))
 
-    for j in Int32(0):n_slabs-Int32(1)
+    for j in Int32(0):last-first
         # end of the slab
         τ = φ + T(j - n_before)
         if j ≥ n_before && τ - one(T) < τend
@@ -393,7 +456,7 @@ end
         end
         row += step
     end
-    return state
+    return state, I
 end
 
 # accumulate along the ray
@@ -417,7 +480,8 @@ end
 @inline _scalar(w::Number) = w
 @inline _scalar(w::Tuple{Any}) = w[1]
 
-# distribute the value along the ray with atomic operations
+# Distribute the value along the ray with atomic operations. Only the sum matters, so `:monotonic` is sufficient.
+# The default would be much slower on GPUs, because each operation is followed by a memory fence
 struct Scatter{A, T}
     img::A
     value::T
@@ -429,7 +493,7 @@ end
 end
 @inline function _scatter!(A, row, i, v)
     if !iszero(v) && _is_valid(A, row, i)
-        @inbounds Atomix.@atomic A.data[_index(A, row, i)] += v
+        @inbounds Atomix.@atomic :monotonic A.data[_index(A, row, i)] += v
     end
     return nothing
 end
@@ -492,23 +556,36 @@ end
 @inline _select_slice(a, first_dominant) = a
 @inline _select_slice(a::Tuple, first_dominant) = BufferSlice(_select(a, first_dominant))
 
-@kernel function radon_packed_kernel!(sinogram::AbstractArray{T}, @Const(A), @Const(At), absorption,
+# The state of the rays is stored between two bands
+@inline _load_state(states, i, iangle, is_first, initial) = is_first ? initial : (@inbounds _unpack(states[i, iangle]))
+@inline _load_state(::Nothing, i, iangle, is_first, initial) = initial
+@inline _store_state!(states, i, iangle, state) = (@inbounds states[i, iangle] = _pack(state); nothing)
+@inline _store_state!(::Nothing, i, iangle, state) = nothing
+
+@kernel function radon_packed_kernel!(sinogram::AbstractArray{T}, sums, intensities, @Const(A), @Const(At), absorption,
                                       @Const(weights), @Const(in_height), @Const(out_height), @Const(angles),
-                                      params, z₀, ::Val{K}, march::F) where {T, K, F}
+                                      params, z₀, band, is_first::Bool, is_last::Bool, ::Val{K}, march::F) where {T, K, F}
     i, iangle = @index(Global, NTuple)
     @inbounds s, c = _sincos_snapped(angles[iangle])
     @inbounds first_dominant, p, q, σ, g, ℓ, φ, τend = 
         _ray(params.region, in_height[i], out_height[i], s, c, params.tol)
 
-    img = first_dominant ? At : A
-    acc = march(Gather{K}(img), _zeros(Val(K), T), _select(absorption, first_dominant), 
-                size(img, 1) % Int32, Int32(1), (size(img, 2) - 3) % Int32, first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(K))
+    img, μ = first_dominant ? At : A, _select(absorption, first_dominant)
+    acc = _load_state(sums, i, iangle, is_first, _zeros(Val(K), T))
+    I = _load_state(intensities, i, iangle, is_first, _initial_intensity(μ, Val(K), T))
+    acc, I = march(Gather{K}(img), acc, I, μ, size(img, 1) % Int32, Int32(1), band, (size(img, 2) - 3) % Int32, first_dominant, 
+                   params, p, q, σ, g, ℓ, φ, τend, Val(K))
 
-    @inbounds w = weights[i] * ℓ
-    Base.Cartesian.@nexprs 16 k -> begin
-        if k ≤ K && z₀ + k ≤ size(sinogram, 3)
-            @inbounds sinogram[i, iangle, z₀ + k] = w * acc[min(k, K)]
+    if is_last
+        @inbounds w = weights[i] * ℓ
+        Base.Cartesian.@nexprs 16 k -> begin
+            if k ≤ K && z₀ + k ≤ size(sinogram, 3)
+                @inbounds sinogram[i, iangle, z₀ + k] = w * acc[min(k, K)]
+            end
         end
+    else
+        _store_state!(sums, i, iangle, acc)
+        _store_state!(intensities, i, iangle, I)
     end
 end
 
@@ -530,8 +607,9 @@ end
         _ray(params.region, in_height[i], out_height[i], s, c, params.tol)
 
     P, stride, n, row₀ = _slice_layout(img, first_dominant, iz)
-    acc = _march(Gather{1}(ImageSlice(img, stride, n)), _zeros(Val(1), T), _image_slice(absorption, stride, n), 
-                 P, row₀, n, first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(1))
+    μ = _image_slice(absorption, stride, n)
+    acc, _ = _march(Gather{1}(ImageSlice(img, stride, n)), _zeros(Val(1), T), _initial_intensity(μ, Val(1), T), μ, 
+                    P, row₀, FULL_IMAGE, n, first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(1))
     @inbounds sinogram[i, iangle, iz] = weights[i] * ℓ * acc[1]
 end
 
@@ -545,13 +623,14 @@ end
 
     P, stride, n, row₀ = _slice_layout(img, first_dominant, iz)
     @inbounds value = weights[i] * ℓ * sinogram[i, iangle, iz]
-    _march(Scatter(ImageSlice(img, stride, n), value), nothing, _image_slice(absorption, stride, n), 
-           P, row₀, n, first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(1))
+    μ = _image_slice(absorption, stride, n)
+    _march(Scatter(ImageSlice(img, stride, n), value), nothing, _initial_intensity(μ, Val(1), T), μ, 
+           P, row₀, FULL_IMAGE, n, first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(1))
 end
 
-@kernel function scatter_lockstep_kernel!(A::AbstractArray{T}, At, @Const(sinogram), absorption,
+@kernel function scatter_lockstep_kernel!(A::AbstractArray{T}, At, intensities, @Const(sinogram), absorption,
                                           @Const(weights), @Const(in_height), @Const(out_height), @Const(angles),
-                                          params, iz) where T
+                                          params, iz, band, is_first::Bool) where T
     i, iangle = @index(Global, NTuple)
     @inbounds s, c = _sincos_snapped(angles[iangle])
     @inbounds first_dominant, p, q, σ, g, ℓ, φ, τend = 
@@ -559,9 +638,11 @@ end
 
     @inbounds value = weights[i] * ℓ * sinogram[i, iangle, iz]
     img = first_dominant ? At : A
-    _march_lockstep(Scatter(BufferSlice(img), value), nothing, _select_slice(absorption, first_dominant), 
-                    size(img, 1) % Int32, Int32(1), (size(img, 2) - 3) % Int32, first_dominant, params, 
-                    p, q, σ, g, ℓ, φ, τend, Val(1))
+    μ = _select_slice(absorption, first_dominant)
+    I = _load_state(intensities, i, iangle, is_first, _initial_intensity(μ, Val(1), T))
+    _, I = _march_lockstep(Scatter(BufferSlice(img), value), nothing, I, μ, size(img, 1) % Int32, Int32(1), band, 
+                           (size(img, 2) - 3) % Int32, first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(1))
+    _store_state!(intensities, i, iangle, I)
 end
 
 @kernel function merge_kernel!(img, @Const(A), @Const(At), iz)
@@ -603,8 +684,9 @@ function _scatter_private!(buffers::AbstractArray{Packed{K, T}}, chunk, angle_ra
             @inbounds w = weights[i] * ℓ
             value = ntuple(k -> w * _get_or_zero(sinogram, i, iangle, z₀ + k), Val(K))
             step, stride = first_dominant ? (Int32(1), P) : (P, Int32(1))
-            _march(PrivateScatter(StridedBuffer(buffers, stride, offset), value), nothing, _strided(absorption, stride), 
-                   step, Int32(1), Int32(0), first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(K))
+            μ = _strided(absorption, stride)
+            _march(PrivateScatter(StridedBuffer(buffers, stride, offset), value), nothing, _initial_intensity(μ, Val(K), T), μ,
+                   step, Int32(1), FULL_IMAGE, Int32(0), first_dominant, params, p, q, σ, g, ℓ, φ, τend, Val(K))
         end
     end
     return nothing
@@ -682,7 +764,7 @@ _absorption(prototype, μ::AbstractArray) = μ
 
 # buffers for the absorption, are filled for each batch of slices
 _absorption_buffer(prototype, μ, buffers) = _absorption(prototype, μ)
-_absorption_buffer(prototype, μ::AbstractArray, buffers) = map(similar, buffers)
+_absorption_buffer(prototype, μ::AbstractArray, buffers) = map(b -> _align(similar(b)), buffers)
 
 # correct shape and element type
 _convert_μ(μ, sz, ::Type{T}) where T = μ
@@ -692,23 +774,40 @@ _convert_μ(μ::AbstractArray, sz, ::Type{T}) where T = T.(reshape(μ, sz))
 # padded buffers for the image and the transposed one
 _packed_size((N₁, N₂)) = (N₁ + 3, N₂ + 3)
 
+# The image is usually larger than the cache. Therefore, all rays are followed through a band of 256 slabs first
+# and then continue with the next one.
+const BAND_SIZE = 256
+
+# all bands, and whether it is the first or the last one
+function _bands(N, band_size)
+    n = cld(N, band_size)
+    return [((i == 1 ? FULL_IMAGE[1] : Int32((i - 1) * band_size + 1), i == n ? FULL_IMAGE[2] : Int32(i * band_size)), i == 1, i == n) for i in 1:n]
+end
+_state_buffer(sinogram::AbstractArray{T}, K) where T = _similar_packed(sinogram, Packed{_value(K), T}, (size(sinogram, 1), size(sinogram, 2)))
+
 function _radon_packed!(sinogram, img::AbstractArray{T, 3}, angles, weights, geometry, μ, 
-                        K=_slices_radon(KernelAbstractions.get_backend(img), size(img, 3))) where T
+                        K=_slices_radon(KernelAbstractions.get_backend(img), size(img, 3)), 
+                        band_size=BAND_SIZE) where T
     backend = KernelAbstractions.get_backend(img)
     N₁, N₂, Nz = size(img)
     inputs = _ray_inputs(img, weights, geometry)
     params = _ray_parameters(geometry, T)
 
-    buffers = map(sz -> similar(img, _packed_type(K, T), _packed_size(sz)), ((N₁, N₂), (N₂, N₁)))
+    buffers = map(sz -> _similar_packed(img, _packed_type(K, T), _packed_size(sz)), ((N₁, N₂), (N₂, N₁)))
     absorption = _absorption_buffer(img, μ, buffers)
     # A single slice with an absorption array is limited by the access of the memory
     march, workgroupsize = μ isa AbstractArray && Nz == 1 ? (_march_lockstep, (32, 8)) : (_march, _workgroupsize(backend))
     kernel! = radon_packed_kernel!(backend, workgroupsize)
+    bands = _bands(max(N₁, N₂), band_size)
+    sums = length(bands) == 1 ? nothing : _state_buffer(sinogram, K)
+    intensities = length(bands) > 1 && μ isa AbstractArray ? _state_buffer(sinogram, K) : nothing
     for z₀ in 0:_value(K):Nz-1
         _pack_image!(backend, buffers, img, z₀, K)
         μ isa AbstractArray && _pack_image!(backend, absorption, μ, z₀, K)
-        kernel!(sinogram, buffers..., absorption, inputs..., angles, params, z₀, K, march,
-                ndrange=(size(sinogram, 1), size(sinogram, 2)))
+        for (band, is_first, is_last) in bands
+            kernel!(sinogram, sums, intensities, buffers..., absorption, inputs..., angles, params, z₀, band, is_first, is_last, K, march,
+                    ndrange=(size(sinogram, 1), size(sinogram, 2)))
+        end
     end
     KernelAbstractions.synchronize(backend)
     return nothing
@@ -738,7 +837,8 @@ function _backproject_direct!(img, sinogram::AbstractArray{T, 3}, angles, weight
     return nothing
 end
 
-function _backproject_lockstep!(img, sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ) where T
+function _backproject_lockstep!(img, sinogram::AbstractArray{T, 3}, angles, weights, geometry, μ,
+                                band_size=BAND_SIZE) where T
     backend = KernelAbstractions.get_backend(sinogram)
     (N₁, N₂), Nz = _image_size(geometry), size(sinogram, 3)
     inputs = _ray_inputs(sinogram, weights, geometry)
@@ -747,11 +847,16 @@ function _backproject_lockstep!(img, sinogram::AbstractArray{T, 3}, angles, weig
     buffers = map(sz -> similar(sinogram, T, _packed_size(sz)), ((N₁, N₂), (N₂, N₁)))
     absorption = μ isa AbstractArray ? map(similar, buffers) : _absorption(sinogram, μ)
     kernel! = scatter_lockstep_kernel!(backend, (32, 8))
+    bands = _bands(max(N₁, N₂), band_size)
+    intensities = length(bands) > 1 && μ isa AbstractArray ? _state_buffer(sinogram, Val(1)) : nothing
     # With several slices at once, the atomic operations need to access more memory than the cache of the GPU
     for iz in 1:Nz
         foreach(b -> fill!(b, 0), buffers)
         μ isa AbstractArray && _pack_image!(backend, absorption, μ, iz - 1, Val(0))
-        kernel!(buffers..., sinogram, absorption, inputs..., angles, params, iz, ndrange=(size(sinogram, 1), size(sinogram, 2)))
+        for (band, is_first, _) in bands
+            kernel!(buffers..., intensities, sinogram, absorption, inputs..., angles, params, iz, band, is_first, 
+                    ndrange=(size(sinogram, 1), size(sinogram, 2)))
+        end
         merge_kernel!(backend)(img, buffers..., iz, ndrange=(N₁, N₂))
     end
     KernelAbstractions.synchronize(backend)
@@ -772,8 +877,8 @@ function _backproject_private!(img, sinogram::AbstractArray{T, 3}, angles, weigh
     inputs = _ray_inputs(sinogram, weights, geometry)
     params = _ray_parameters(geometry, T)
 
-    buffers = similar(sinogram, Packed{_value(K), T}, (_packed_size((N₁, N₂))..., n_chunks))
-    absorption = μ isa AbstractArray ? similar(buffers, _packed_size((N₁, N₂))) : _absorption(sinogram, μ)
+    buffers = _similar_packed(sinogram, Packed{_value(K), T}, (_packed_size((N₁, N₂))..., n_chunks))
+    absorption = μ isa AbstractArray ? _similar_packed(sinogram, Packed{_value(K), T}, _packed_size((N₁, N₂))) : _absorption(sinogram, μ)
     for z₀ in 0:_value(K):Nz-1
         μ isa AbstractArray && pack_private_kernel!(backend)(absorption, μ, z₀, K, ndrange=size(absorption))
         scatter_private_kernel!(backend, 1)(buffers, sinogram, absorption, inputs..., angles, params, z₀, K, ndrange=n_chunks)

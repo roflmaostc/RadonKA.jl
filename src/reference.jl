@@ -65,12 +65,17 @@ function _radon_reference(img::AbstractArray{T, 3}, angles_T::AbstractVector,
     
     μ_array = _get_μ_array(μ)
 
-    # of the kernel goes
-    kernel! = reference_radon_kernel!(backend)
-    kernel!(sinogram::AbstractArray{T}, img, weights, in_height, 
-            out_height, angles, mid, radius, absorb_f, μ_array,
-            ndrange=size(sinogram))
-    KernelAbstractions.synchronize(backend)    
+    args = (sinogram, img, weights, in_height, out_height, angles, mid, radius, absorb_f, μ_array)
+    if isbitstype(T)
+        # of the kernel goes
+        reference_radon_kernel!(backend)(args..., ndrange=size(sinogram))
+        KernelAbstractions.synchronize(backend)    
+    else
+        # `BigFloat` for example is not supported by the kernels of KernelAbstractions 0.10
+        Threads.@threads for I in CartesianIndices(sinogram)
+            _reference_trace_ray!(Tuple(I), args...)
+        end
+    end
     return sinogram
 end
 
@@ -80,8 +85,12 @@ end
                                 @Const(weights), @Const(in_height), 
                                 @Const(out_height), @Const(angles), mid,
                                 radius, absorb_f, μ_array) where {T}
-    i, iangle, i_z = @index(Global, NTuple)
-    
+    I = @index(Global, NTuple)
+    _reference_trace_ray!(I, sinogram, img, weights, in_height, out_height, angles, mid, radius, absorb_f, μ_array)
+end
+
+@inline function _reference_trace_ray!((i, iangle, i_z), sinogram::AbstractArray{T}, img, weights, in_height, out_height, 
+                                       angles, mid, radius, absorb_f, μ_array) where {T}
     @inbounds sinα, cosα = sincos(angles[iangle])
     @inbounds ybegin = T(in_height[i])
     @inbounds yend = T(out_height[i])
@@ -129,6 +138,7 @@ end
         xold, yold = xnew, ynew
     end 
     @inbounds sinogram[i, iangle, i_z] = tmp
+    return nothing
 end
 
 # we have two different cases

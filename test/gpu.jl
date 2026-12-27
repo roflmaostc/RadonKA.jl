@@ -50,12 +50,21 @@ end
     end
 
     @testset "Different sizes, heights on the device" begin
-        x = rand(Float32, 120, 150)
-        angles = Float32.(range(0.1, 6, 70))
+        x = rand(T, 120, 150)
+        angles = T.(range(0.1, 6, 70))
         geometry = RadonParallelRectangle((120, 150), -90:90)
-        geometry_A = RadonParallelRectangle((120, 150), A(collect(Float32, -90:90)), A(ones(Float32, 181)))
+        geometry_A = RadonParallelRectangle((120, 150), A(collect(T, -90:90)), A(ones(T, 181)))
         sinogram_A = radon(A(x), A(angles); geometry=geometry_A)
         @test Array(sinogram_A) ≈ radon(x, angles; geometry) rtol=1e-3
         @test Array(backproject(sinogram_A, A(angles); geometry=geometry_A)) ≈ backproject(Array(sinogram_A), angles; geometry) rtol=1e-3
+        # The size is not a multiple of the workgroups, and rays cross each other. A vector of 16 slices requires aligned memory
+        for sz in [(101, 130), (103, 101)], Nz in (A === JLArray ? (6,) : (6, 18)), in_height in [-80:80, 80:-1:-80]
+            x = rand(T, sz..., Nz)
+            geometry = RadonFlexibleRectangle(sz, in_height, 0.3 .* (-80:80))
+            sinogram = radon(x, angles; geometry)
+            sinogram_A = radon(A(x), angles; geometry)
+            @test Array(sinogram_A) ≈ sinogram rtol=1e-3
+            @test Array(backproject(sinogram_A, angles; geometry)) ≈ backproject(sinogram, angles; geometry) rtol=1e-3
+        end
     end
 end

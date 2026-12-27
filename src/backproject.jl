@@ -14,7 +14,7 @@ Conceptually the adjoint operation of [`radon`](@ref). Intuitively, the `backpro
 See also [`radon`](@ref).
 
 The method which is used internally depends on the arguments. It is the fastest for equally spaced rays, followed by all 
-other rays which do not cross each other. If `μ` is an array it is slower.
+other rays. If `μ` is an array it is slower.
 
 For filtered backprojection see [`backproject_filtered`](@ref).
 
@@ -121,18 +121,15 @@ end
 # The numbers are measured with a Ryzen 5900X and a RTX 3060.
 function _backproject_method(backend, (n, n_angles, _), (N₁, N₂, Nz), geometry, μ, ::Type{T}) where T
     N = max(N₁, N₂)
-    # The absorption is not implemented for the pixel driven methods if the entrance of a ray depends on the angle
-    pixel_driven = isnothing(μ) || (μ isa Number && geometry isa RadonCircle)
     # Launching several kernels takes longer than following the rays of a tiny image
     N < 100 && return _backproject_direct!, ()
-    # The pixel driven methods always visit all pixels
+    # The pixel driven methods always visit all pixels, and the intensity at a pixel has to be known in advance
     enough_rays = n ≥ (N ≤ 256 ? N ÷ 8 : N ÷ 40)
-    if pixel_driven && enough_rays && !(Nz == 1 && N < 256)
+    if !(μ isa AbstractArray) && enough_rays && !(Nz == 1 && N < 256)
         spacing = _equal_spacing(geometry, T)
         isnothing(spacing) || return _backproject_pixels!, spacing
-        # A single slice is faster with atomic operations
-        order = Nz == 1 ? nothing : _ray_order(geometry)
-        isnothing(order) || return _backproject_pixels_flexible!, (order,)
+        # A few slices are faster with atomic operations
+        n ≤ FLEXIBLE_MAX_RAYS && Nz > (isnothing(μ) ? 2 : 3) && return _backproject_pixels_flexible!, ()
     end
     if n * n_angles ≥ (N ≤ 256 ? 64 : Nz == 1 ? 8 : 32) * N
         return _backproject_lockstep!, ()
@@ -142,16 +139,20 @@ end
 
 function _backproject_method(backend::KernelAbstractions.CPU, (n, n_angles, _), (N₁, N₂, Nz), geometry, μ, ::Type{T}) where T
     N = max(N₁, N₂)
-    # Each thread has its own copy of the image. Only worth it if there are enough rays, and if the memory is sufficient
     n_threads = Threads.nthreads()
+    spacing = isnothing(μ) && 2 * n ≥ N ? _equal_spacing(geometry, T) : nothing
+    if Nz > 4 && N > 150 && !(μ isa AbstractArray)
+        # The buffers take a significant time unless there are many rays. In contrast to the pixel driven method
+        # this time does not decrease with the number of threads
+        many_rays = 2 * n * n_angles ≥ (isnothing(spacing) ? 8 : 8 + n_threads) * N
+        many_rays && return _backproject_bands!, ()
+    end
+    # Each thread has its own copy of the image. Only worth it if there are enough rays, and if the memory is sufficient
     n_chunks = _n_chunks(T, n_angles, N₁, N₂, Nz)
     enough_memory = 2 * n_chunks ≥ min(n_threads, n_angles)
-    # The sum of all copies takes a significant time unless there are many rays
+    # The sum of all copies takes a significant time too
     enough_memory && n * n_angles ≥ 12 * n_chunks * N && return _backproject_private!, ()
-    if isnothing(μ) && 2 * n ≥ N
-        spacing = _equal_spacing(geometry, T)
-        isnothing(spacing) || return _backproject_pixels!, spacing
-    end
+    isnothing(spacing) || return _backproject_pixels!, spacing
     enough_memory && 2 * n * n_angles ≥ 3 * n_chunks * N && return _backproject_private!, ()
     return _backproject_direct!, ()
 end

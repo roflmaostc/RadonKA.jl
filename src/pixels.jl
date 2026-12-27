@@ -3,11 +3,9 @@
 # For parallel rays, the intersection length of a ray with a pixel is a trapezoidal function of their distance.
 # Hence, the backprojection can be evaluated for each pixel and does not need atomic operations.
 
-# number of slices which are processed at once
-const SLICES_PIXELS = 4
 # number of angles which are processed at once.
 # The corresponding part of the sinogram should fit into the cache.
-const ANGLES_PIXELS = 128
+const ANGLES_PIXELS = 256
 
 # constants for each angle. `v = -s * x + c * y` is the detector coordinate of a pixel
 struct AngleConstants{T}
@@ -41,7 +39,7 @@ end
 end
 
 function _allocate_angles(prototype::AbstractArray{T}, n) where T
-    packed() = similar(prototype, Packed{4, T}, (n,))
+    packed() = _similar_packed(prototype, Packed{4, T}, (n,))
     return packed(), similar(prototype, T, (n,)), packed(), packed()
 end
 
@@ -81,10 +79,12 @@ const DETECTOR_PADDING = 2
     end
 end
 
-struct PixelParameters{T, R, M}
+struct PixelParameters{T, R, E, M}
     center::NTuple{2, T}
     # `nothing` if the full image is considered
     radius::R
+    # lower and upper edges of the image relative to the center, see `_image_edges`
+    edges::E
     h₀::T
     Δ::T
     n::Int32
@@ -92,7 +92,8 @@ struct PixelParameters{T, R, M}
     μ::M
 end
 
-@inline _clamp01(x::T) where T = min(one(T), max(zero(T), x))
+# `x` is never NaN. Without the checks for NaN this is a single instruction on a GPU
+@inline _clamp01(x::T) where T = @fastmath min(one(T), max(zero(T), x))
 
 # Position along the ray (relative to the pixel center) where the ray leaves the pixel, and where it enters.
 # `d` is the distance of the ray to the center. The ray is marching in the direction of -(c, s)
@@ -105,11 +106,19 @@ end
 # Weights are relative to `Lmax`. `δ` is the signed distance (in index units) of the ray to the pixel center 
 @inline _pixel_weight(ang, δ) = _clamp01(muladd(-ang.b, abs(δ), ang.a))
 
-# weight for a pixel completely within the circle
-@inline _pixel_weight(::Nothing, par, ang, δ, uc, xstart) = _pixel_weight(ang, δ)
-@inline function _pixel_weight(μ::Number, par, ang, δ, uc, xstart)
+# Position along the ray where it enters the image. `d` is the distance of the ray to the center of rotation
+@inline function _image_entrance((lo, hi), d::T, ang) where T
+    ux = (ifelse(ang.c > 0, hi[1], lo[1]) + d * ang.s) * ang.c⁻¹
+    uy = (ifelse(ang.s > 0, hi[2], lo[2]) - d * ang.c) * ang.s⁻¹
+    return min(ifelse(iszero(ang.c), T(Inf), ux), ifelse(iszero(ang.s), T(Inf), uy))
+end
+
+# Weight for a pixel completely within the circle, or for all pixels if there is no circle. `t` is the position of the pixel
+@inline _pixel_weight(::Nothing, par, ang, δ, t, uc, xstart) = _pixel_weight(ang, δ)
+@inline function _pixel_weight(μ::Number, par, ang, δ, t, uc, xstart)
     ulo, _ = _pixel_exit_entrance(δ * par.Δ, ang)
-    return _pixel_weight(ang, δ) * exp(-μ * (xstart - uc - ulo))
+    ustart = isnothing(par.edges) ? xstart : _image_entrance(par.edges, muladd(t + δ, par.Δ, par.h₀), ang)
+    return _pixel_weight(ang, δ) * exp(-μ * (ustart - uc - ulo))
 end
 
 @inline _load_xstart(::Nothing, i) = nothing, nothing
@@ -121,8 +130,8 @@ end
     # outside of the detector only the padded zeros are accessed
     i, f = _nearest(min(max(t - T(0.5), T(-1.5)), T(par.n) - T(0.5)))
     xa, xb = _load_xstart(xstart, i + Int32(1 + DETECTOR_PADDING))
-    wa = _pixel_weight(par.μ, par, ang, -(f + T(0.5)), uc, xa)
-    wb = _pixel_weight(par.μ, par, ang, T(0.5) - f, uc, xb)
+    wa = _pixel_weight(par.μ, par, ang, -(f + T(0.5)), t, uc, xa)
+    wb = _pixel_weight(par.μ, par, ang, T(0.5) - f, t, uc, xb)
     a, b = _load_two(S, row, i, Val(K))
     return _add_two(acc, wa, a, wb, b)
 end
@@ -136,7 +145,7 @@ end
         if zero(T) ≤ j < T(par.n)
             i = unsafe_trunc(Int32, j)
             xa, _ = _load_xstart(xstart, i + Int32(1 + DETECTOR_PADDING))
-            w = _pixel_weight(par.μ, par, ang, j - t, uc, xa)
+            w = _pixel_weight(par.μ, par, ang, j - t, t, uc, xa)
             acc = _add_one(acc, w, _load_first(S, row + i, Val(K)))
         end
     end
@@ -158,17 +167,36 @@ end
 # no ray reaches the pixel
 @inline _is_outer_pixel(x::T, y::T, radius::T) where T = x^2 + y^2 > (radius + T(0.5) + T(0.7072))^2
 
+# On a GPU, 32 consecutive work items execute the same instruction at the same time. If they handle a compact block of
+# 8 x 4 pixels instead of a line of 32 pixels, they access fewer cache lines of the sinogram.
+# This reorders the pixels within a workgroup of the size `TILED_GROUP`.
+const TILED_GROUP = (32, 8)
+@inline _tiled_index(I, ::Val{false}) = I
+@inline function _tiled_index((ix, iy), ::Val{true})
+    x, y = (ix - 1) % Int32, (iy - 1) % Int32
+    lane, warp = x & Int32(31), y & Int32(7)
+    tx = (x - lane) + ((warp & Int32(3)) << 3) + (lane & Int32(7))
+    ty = (y - warp) + (warp & Int32(4)) + (lane >> 3)
+    return tx + Int32(1), ty + Int32(1)
+end
+
+# workgroup size, whether the pixels are reordered, and the ndrange, which has to be a multiple of the size of the group
+_pixel_groups(backend, N₁, N₂) = TILED_GROUP, Val(true), TILED_GROUP .* cld.((N₁, N₂), TILED_GROUP)
+_pixel_groups(backend::KernelAbstractions.CPU, N₁, N₂) = _workgroupsize(backend), Val(false), (N₁, N₂)
+
 # KY pixels are handled by one work item to share the constants of the angles 
 @kernel function pixels_kernel!(img::AbstractArray{T}, @Const(S), table, xstart, par, angle₀::Int32, 
-                                    angle₁::Int32, z₀, ::Val{K}, ::Val{KY}, ::Val{R}) where {T, K, KY, R}
-    ix, iy = @index(Global, NTuple)
+                                    angle₁::Int32, z₀, ::Val{K}, ::Val{KY}, ::Val{R}, tiled) where {T, K, KY, R}
+    I = @index(Global, NTuple)
+    ix, iy = _tiled_index(I, tiled)
     x = T(ix) - par.center[1]
     y = T((iy - 1) * KY + 1) - par.center[2]
 
     acc = ntuple(_ -> _zeros(Val(K), T), Val(KY))
     # the center of the image is at y = 0
     y_closest = clamp(zero(T), y, y + T(KY - 1))
-    if _is_inner_pixel(x, y_closest, par.radius)
+    # the ndrange can be larger than the image, see `_pixel_groups`
+    if ix ≤ size(img, 1) && (iy - 1) * KY < size(img, 2) && _is_inner_pixel(x, y_closest, par.radius)
         stride = size(S, 1) % Int32
         row = (angle₀ - Int32(1)) * stride + Int32(1 + DETECTOR_PADDING)
         for iangle in angle₀:angle₁
@@ -180,9 +208,9 @@ end
 
     Base.Cartesian.@nexprs 4 ky -> begin
         j_ky = (iy - 1) * KY + ky
-        if ky ≤ KY && j_ky ≤ size(img, 2)
+        if ky ≤ KY && j_ky ≤ size(img, 2) && ix ≤ size(img, 1)
             inner_ky = _is_inner_pixel(x, y + T(ky - 1), par.radius)
-            Base.Cartesian.@nexprs 4 k -> begin
+            Base.Cartesian.@nexprs 8 k -> begin
                 if k ≤ K && z₀ + k ≤ size(img, 3)
                     @inbounds v = ifelse(inner_ky, acc[min(ky, KY)][min(k, K)], zero(T))
                     if angle₀ == 1
@@ -216,16 +244,17 @@ end
     return ifelse(valid, w * E, zero(T))
 end
 
-# There are only a few pixels at the border but they are more expensive. A separate kernel avoids divergence
-@kernel function pixels_border_kernel!(img::AbstractArray{T}, @Const(S), @Const(pixels), table, par, 
-                                     n_angles::Int32, z₀, ::Val{K}, ::Val{R}) where {T, K, R}
-    @inbounds ix, iy = pixels[@index(Global)]
+# There are only a few pixels at the border but they are more expensive. A separate kernel avoids divergence.
+# All slices are processed by one kernel, otherwise there is not enough work for a GPU. It reads the sinogram directly.
+@kernel function pixels_border_kernel!(img::AbstractArray{T}, @Const(sinogram), @Const(weights), @Const(pixels), table, par, 
+                                       ::Val{K}, ::Val{R}) where {T, K, R}
+    ipixel, iz = @index(Global, NTuple)
+    @inbounds ix, iy = pixels[ipixel]
+    z₀ = (iz - 1) * K
     x = T(ix) - par.center[1]
     y = T(iy) - par.center[2]
     acc = _zeros(Val(K), T)
-    stride = size(S, 1) % Int32
-    row = Int32(1 + DETECTOR_PADDING)
-    for iangle in Int32(1):n_angles
+    for iangle in Int32(1):(size(sinogram, 2) % Int32)
         ang = _load_angle(table, iangle)
         t = muladd(x, ang.dx, muladd(y, ang.dy, ang.d₀))
         uc = muladd(ang.c, x, ang.s * y)
@@ -234,10 +263,13 @@ end
             j = j₀ + T(r)
             if zero(T) ≤ j < T(par.n)
                 w = _border_pixel_weight(par, ang, j - t, muladd(j, par.Δ, par.h₀), x, y, uc)
-                acc = _add_one(acc, w, _load_first(S, row + unsafe_trunc(Int32, j), Val(K)))
+                if w > 0
+                    i = unsafe_trunc(Int32, j) + Int32(1)
+                    @inbounds w *= ang.Lmax * weights[i]
+                    acc = _add_one(acc, w, ntuple(k -> _get_or_zero(sinogram, i, iangle, z₀ + k), Val(K)))
+                end
             end
         end
-        row += stride
     end
     Base.Cartesian.@nexprs 4 k -> begin
         if k ≤ K && z₀ + k ≤ size(img, 3)
@@ -289,6 +321,11 @@ end
 _center(geometry, ::Type{T}) where T = T.(_center_pixel(geometry))
 _center(geometry::RadonRectangle, ::Type{T}) where T = T.(geometry.center)
 
+# The absorption starts where the ray enters the image. For circles, the position does not depend on the angle, so this is not required.
+_image_edges(geometry, μ, ::Type{T}) where T = nothing
+_image_edges(geometry::RadonRectangle, μ::Number, ::Type{T}) where T =
+    T.(0.5 .- geometry.center), T.(geometry.size .+ 0.5 .- geometry.center)
+
 # The full image is considered, all pixels are the same
 _border_pixels(prototype, par, geometry::RadonRectangle) = nothing
 function _border_pixels(prototype, par, geometry::RadonCircle)
@@ -305,34 +342,39 @@ function _backproject_pixels!(img, sinogram::AbstractArray{T, 3}, angles, weight
     pixels_angles_kernel!(backend)(table, angles, h₀, Δ, _tie_tolerance(geometry, T), ndrange=n_angles)
 
     radius = geometry isa RadonCircle ? T((geometry.N - 1) ÷ 2) : nothing
-    if isnothing(μ)
-        μ_T, xstart = nothing, nothing
-    else
+    edges = _image_edges(geometry, μ, T)
+    μ_T = isnothing(μ) ? nothing : T(μ)
+    xstart = nothing
+    if !isnothing(μ) && isnothing(edges)
         # start position of each ray and of the next one, padded in the same way as the sinogram
         position(i) = sqrt(max(zero(T), radius^2 - (h₀ + (i - 1) * Δ)^2)) + T(0.5)
         table_xstart = [_pack((position(i), position(i + 1))) for i in (1:n+2*DETECTOR_PADDING) .- DETECTOR_PADDING]
-        μ_T, xstart = T(μ), copyto!(similar(sinogram, Packed{2, T}, size(table_xstart)), table_xstart)
+        xstart = copyto!(_similar_packed(sinogram, Packed{2, T}, size(table_xstart)), table_xstart)
     end
-    par = PixelParameters(_center(geometry, T), radius, h₀, Δ, Int32(n), μ_T)
+    par = PixelParameters(_center(geometry, T), radius, edges, h₀, Δ, Int32(n), μ_T)
     pixels = _border_pixels(sinogram, par, geometry)
 
-    K = Nz == 1 ? Val(1) : Val(SLICES_PIXELS)
+    # The exponential function is expensive, therefore share it with more slices
+    K = Nz == 1 ? Val(1) : isnothing(μ) || Nz ≤ 4 ? Val(4) : Val(8)
     KY = Nz == 1 ? Val(4) : Val(2)
     # number of rays which can intersect a pixel
     R = abs(Δ) ≥ 1 ? Val(2) : Val(floor(Int, sqrt(2) / abs(Δ)) + 2)
-    S = similar(sinogram, _packed_type(K, T), (n + 2 * DETECTOR_PADDING, n_angles))
+    S = _similar_packed(sinogram, _packed_type(K, T), (n + 2 * DETECTOR_PADDING, n_angles))
 
     pack! = pixels_pack_kernel!(backend)
-    kernel! = pixels_kernel!(backend, _workgroupsize(backend))
-    border_kernel! = pixels_border_kernel!(backend, 64)
+    groupsize, tiled, ndrange = _pixel_groups(backend, N₁, cld(N₂, _value(KY)))
+    kernel! = pixels_kernel!(backend, groupsize)
     for z₀ in 0:_value(K):Nz-1
         pack!(S, sinogram, weights, table, z₀, K, ndrange=size(S))
         for angle₀ in 1:ANGLES_PIXELS:n_angles
             angle₁ = min(n_angles, angle₀ + ANGLES_PIXELS - 1)
-            kernel!(img, S, table, xstart, par, Int32(angle₀), Int32(angle₁), z₀, K, KY, R, 
-                    ndrange=(N₁, cld(N₂, _value(KY))))
+            kernel!(img, S, table, xstart, par, Int32(angle₀), Int32(angle₁), z₀, K, KY, R, tiled; ndrange)
         end
-        isnothing(pixels) || border_kernel!(img, S, pixels, table, par, Int32(n_angles), z₀, K, R, ndrange=length(pixels))
+    end
+    if !isnothing(pixels)
+        K_border = Val(min(_value(K), 4))
+        pixels_border_kernel!(backend, 64)(img, sinogram, weights, pixels, table, par, K_border, R, 
+                                           ndrange=(length(pixels), cld(Nz, _value(K_border))))
     end
     KernelAbstractions.synchronize(backend)
     return nothing
