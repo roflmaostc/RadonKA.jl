@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs and runs all benchmarks, see README.md
 #
-#   ./run.sh setup [julia] [cpu] [gpu] [leap]     install the environments, by default julia and cpu
-#   ./run.sh [cpu] [gpu] [full]                   run the benchmarks, by default cpu and gpu with small arrays
+#   ./run.sh setup [julia] [cpu] [gpu] [leap] [tvam]     install the environments, by default julia and cpu
+#   ./run.sh [cpu] [gpu] [full]                          run the benchmarks, by default cpu and gpu with small arrays
 #
 # Environment variables:
 #   JULIA      command to start Julia, e.g. JULIA="julia +1.13"
@@ -22,10 +22,11 @@ setup() {
     if has julia "$@"; then
         "${JL[@]}" -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
     fi
-    if has cpu "$@"; then
-        python3 -m venv "$ENVS/cpu"
-        "$ENVS/cpu/bin/pip" install --quiet -r environments/requirements-cpu.txt
-    fi
+    for name in cpu tvam; do
+        has $name "$@" || continue
+        python3 -m venv "$ENVS/$name"
+        "$ENVS/$name/bin/pip" install --quiet -r "environments/requirements-$name.txt"
+    done
     for name in gpu leap; do
         has $name "$@" || continue
         mamba=${MAMBA_EXE:-$(type -P micromamba || type -P mamba || type -P conda)} || { echo "$name requires mamba or conda" >&2; exit 1; }
@@ -92,6 +93,8 @@ OUTPUT="results/$(date +%Y-%m-%d_%H-%M-%S)${FULL:+_full}.md"
             run "GPU: torch-radon, ASTRA, TIGRE" gpu comparison.py gpu $FULL
             run "GPU: LEAP" leap comparison.py leap $FULL
             run "GPU: geometries" julia geometries.jl cuda $FULL
+            run "GPU: printing, Dr.TVAM" tvam printing.py $FULL
+            run "GPU: printing, RadonKA.jl" julia printing.jl cuda $FULL
             run "GPU: in-place, gradients and memory" julia features.jl cuda $FULL
         else
             echo -e "\nNo NVIDIA GPU found"

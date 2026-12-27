@@ -1,5 +1,5 @@
 # Benchmarks
-Comparison of RadonKA.jl with torch-radon, ASTRA, TIGRE, LEAP, scikit-image and SciPy, and timings of all geometries, the in-place versions and gradients.
+Comparison of RadonKA.jl with torch-radon, ASTRA, TIGRE, LEAP, Dr.TVAM, scikit-image and SciPy, and timings of all geometries, the in-place versions and gradients.
 The published results are in the [documentation](https://roflmaostc.github.io/RadonKA.jl/dev/benchmark).
 
 ## Usage
@@ -7,6 +7,7 @@ On Linux, from this folder:
 ```bash
 ./run.sh setup              # install RadonKA.jl, scikit-image, SciPy and ASTRA
 ./run.sh setup gpu leap     # optional: torch-radon, TIGRE and LEAP. Requires mamba or conda and about 15 GB of disk space
+./run.sh setup tvam         # optional: Dr.TVAM
 
 ./run.sh                    # everything with small arrays, about 10 minutes
 ./run.sh gpu                # only GPU, or only `cpu`
@@ -36,6 +37,7 @@ The small arrays are good to check that everything works, but the differences be
 |:---|:---|
 | `run.sh` | installs and runs everything |
 | `comparison.jl`, `comparison.py` | the same problem with RadonKA.jl and all other libraries: time, error compared to the analytical solution, mismatch of the adjoint |
+| `printing.jl`, `printing.py` | tomographic volumetric printing with RadonKA.jl and Dr.TVAM, with and without refraction at a glass vial |
 | `geometries.jl` | all geometries and types of absorption, compared to the implementation of version 0.6.3 |
 | `features.jl` | in-place versions, gradients, and how busy the memory of the GPU is |
 | `comparison.m` | Matlab, has to be started manually |

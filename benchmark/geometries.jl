@@ -7,11 +7,21 @@ include("common.jl")
 
 format(t_old, t_new) = "$(format(t_old)) → $(format(t_new)) ($(@sprintf("%.2g", t_old / t_new))x)"
 
+# parallel rays which are refracted at a cylinder, so they cross each other
+function vial(N; n=1.5)
+    r = (N - 1) ÷ 2
+    h = -r:r
+    δ = asin.(h ./ r) .- asin.(h ./ r ./ n)
+    b, c = h ./ n, sqrt.(r^2 .- (h ./ n).^2)
+    clamped(x) = clamp.(x, -r, r)
+    return RadonFlexibleCircle(N, clamped(b .* cos.(δ) .+ c .* sin.(δ)), clamped(b .* cos.(δ) .- c .* sin.(δ)))
+end
+
 function geometries(N)
     r = (N - 1) ÷ 2
     return ["RadonParallelCircle" => RadonParallelCircle(N, -r:r),
             "RadonFlexibleCircle" => RadonFlexibleCircle(N, -r:r, 0.5 .* (-r:r)),
-            "RadonFlexibleCircle, crossing rays" => RadonFlexibleCircle(N, -r:r, 0.5 .* (r:-1:-r)),
+            "RadonFlexibleCircle, vial" => vial(N),
             "RadonParallelRectangle" => RadonParallelRectangle(N, -r:r),
             "RadonFlexibleRectangle" => RadonFlexibleRectangle(N, -r:r, 0.5 .* (-r:r))]
 end
