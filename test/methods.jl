@@ -118,12 +118,12 @@ end
     end
 
     @testset "Exponential function" begin
-        for T in [Float32, Float64], K in [1, 4, 8, 16]
+        for T in [Float32, Float64], K in [1, 4, 8, 16], f in [RadonKA._exp, RadonKA._exp_tuple]
             x = T.(range(-86, 87, 16 * 1000))
-            y = reinterpret(T, RadonKA._exp.(reinterpret(NTuple{K, T}, x)))
+            y = reinterpret(T, f.(reinterpret(NTuple{K, T}, x)))
             @test all(@. abs(y - exp(big(x))) < eps(y))
-            @test RadonKA._exp(ntuple(k -> k == 1 ? T(-Inf) : T(0), Val(K))) == ntuple(k -> k == 1 ? T(0) : T(1), Val(K))
-            @test all(iszero, RadonKA._exp(ntuple(_ -> T(-1000), Val(K))))
+            @test f(ntuple(k -> k == 1 ? T(-Inf) : T(0), Val(K))) == ntuple(k -> k == 1 ? T(0) : T(1), Val(K))
+            @test all(iszero, f(ntuple(_ -> T(-1000), Val(K))))
         end
     end
 

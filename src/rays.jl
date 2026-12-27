@@ -260,8 +260,10 @@ end
 
 
 # ---------------------------------------------------------------------------------------------
-# Exponential function for several slices. In contrast to `exp` of Base, there are no branches and hence the compiler can vectorize it
-# for CPUs. The error is smaller than 1 ulp. Valid for x < 88, results below 1e-37 (`Float32`) are 0.
+# Exponential function for several slices on the CPU. `exp` of Base is accurate and can be vectorized in simple loops if it is inlined, but not for the 
+# tuples here. Since version 0.10, the CPU kernels of KernelAbstractions are compiled with PoCL, which replaces `exp` by a vectorized version.
+# Older versions need `_exp_tuple`. It has no branches and the error is smaller than 1 ulp. Valid for x < 88, results below 1e-37 (`Float32`) are 0.
+const CPU_VECTORIZES_EXP = pkgversion(KernelAbstractions) ≥ v"0.10"
 
 # 1 / log(2), -log(2) split into two parts, see `_nearest`, number of bits of the mantissa, smallest x, coefficients of the polynomial
 @inline _exp_constants(::Type{Float32}) = (1.442695f0, -0.693145751953125f0, -1.428606765330187f-6, 1.5f0 * 2f0^23, Int32(23), -87f0, 
@@ -275,7 +277,9 @@ end
 
 # GPUs process at most 4 slices at once, and their `exp` is faster
 @inline _exp(x::Union{NTuple{1, T}, NTuple{4, T}}) where T = @inline map(exp, x)
-@inline function _exp(x::NTuple{K, T}) where {K, T}
+@inline _exp(x::NTuple) = CPU_VECTORIZES_EXP ? (@inline map(exp, x)) : _exp_tuple(x)
+
+@inline function _exp_tuple(x::NTuple{K, T}) where {K, T}
     inv_log2, log2_hi, log2_lo, shift, bits, xmin, coefficients = _exp_constants(T)
     # exp(x) = 2^n * exp(r), where `n` is stored in the last bits of `m`. See `_nearest`
     m = @inline map(x -> muladd(ifelse(x < xmin, xmin, x), inv_log2, shift), x)
