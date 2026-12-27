@@ -75,7 +75,7 @@ julia> size(backproject!(x, sinogram, angles))
 """
 function backproject!(img::AbstractArray{<:Any, 3}, sinogram::AbstractArray{<:Any, 3}, angles::AbstractVector;
         geometry=_default_geometry(img), μ=nothing)
-    _check_output_size(img, (_image_size(geometry)..., size(sinogram, 3)))
+    _check_output_size(img, _volume_size(geometry, size(sinogram, 3)))
     _backproject!(img, sinogram, angles, geometry, μ)
     return img
 end
@@ -86,7 +86,7 @@ function backproject!(img::AbstractMatrix, sinogram::AbstractMatrix, angles::Abs
 end
 
 function _backproject(sinogram::AbstractArray{T, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
-    img = similar(sinogram, (_image_size(geometry)..., size(sinogram, 3)))
+    img = similar(sinogram, _volume_size(geometry, size(sinogram, 3)))
     _backproject!(img, sinogram, angles, geometry, μ)
     return img
 end

@@ -17,6 +17,7 @@ include("rays.jl")
 include("bands.jl")
 include("pixels.jl")
 include("pixels_flexible.jl")
+include("cone.jl")
 include("chainrules.jl")
 
 

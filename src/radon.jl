@@ -116,6 +116,7 @@ end
 
 Same as [`radon`](@ref) but the result is stored in `sinogram`, which is overwritten and returned.
 `sinogram` has the size `(length(geometry.in_height), length(θs))`, and `size(I, 3)` as third dimension if `I` is a 3D array. 
+For [`RadonFlexibleCone`](@ref), the first and third dimension are the size of the detector.
 It must not share memory with `I`.
 
 # Examples
@@ -135,7 +136,7 @@ julia> sinogram
 """
 function radon!(sinogram::AbstractArray{<:Any, 3}, img::AbstractArray{<:Any, 3}, angles::AbstractVector;
         geometry=_default_geometry(img), μ=nothing)
-    _check_output_size(sinogram, (length(geometry.in_height), length(angles), size(img, 3)))
+    _check_output_size(sinogram, _sinogram_size(geometry, length(angles), size(img, 3)))
     _radon!(sinogram, img, angles, geometry, μ)
     return sinogram
 end
@@ -150,7 +151,7 @@ _check_output_size(output, sz) = size(output) == sz ||
     throw(DimensionMismatch("size of the output is $(size(output)) but has to be $sz"))
 
 function _radon(img::AbstractArray{T, 3}, angles::AbstractVector, geometry::RadonGeometry, μ) where {T <: Union{Float32, Float64}}
-    sinogram = similar(img, (length(geometry.in_height), length(angles), size(img, 3)))
+    sinogram = similar(img, _sinogram_size(geometry, length(angles), size(img, 3)))
     _radon!(sinogram, img, angles, geometry, μ)
     return sinogram
 end

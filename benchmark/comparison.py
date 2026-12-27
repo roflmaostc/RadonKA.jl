@@ -21,15 +21,50 @@ import numpy as np
 FULL = "full" in sys.argv
 # (N, Nz) for Nz images with the size (N, N). The same as in `common.jl`
 SIZES = [(1920, 1), (512, 100)] if FULL else [(512, 1), (256, 32)]
+CONE_SIZES = [(512, 100), (256, 256)] if FULL else [(128, 64)]
 N_ANGLES = 500 if FULL else 200
 ANGLES = np.linspace(0, 2 * np.pi, N_ANGLES, endpoint=False).astype(np.float32)
 # Gaussians: amplitude, x, y, σ. Relative to the size of the image
 BLOBS = [(1.0, 0.1, 0.05, 0.05), (0.7, -0.2, 0.15, 0.03), (0.5, 0.05, -0.25, 0.08)]
+# for the cone beam: amplitude, x, y (relative to N), z, σ (relative to Nz)
+CONE_BLOBS = [(1.0, 0.1, 0.05, 0.1, 0.08), (0.7, -0.2, 0.15, -0.15, 0.05), (0.5, 0.05, -0.25, 0.05, 0.07)]
 
 
 def fan(N):
     """distance of the source and the detector to the center, number of detector pixels"""
     return 2 * N, N, 2 * N
+
+
+def phantom_cone(N, Nz):
+    x, z = np.arange(N) - (N - 1) / 2, np.arange(Nz) - (Nz - 1) / 2
+    g = lambda x, x0, s: np.exp(-((x - x0) ** 2) / (2 * (s * Nz) ** 2)).astype(np.float32)
+    return sum(a * g(z, z0 * Nz, s)[:, None, None] * g(x, y0 * N, s)[:, None] * g(x, x0 * N, s) for a, x0, y0, z0, s in CONE_BLOBS)
+
+
+def error_cone(sinogram, N, Nz):
+    """sinogram: (angles, rows, columns). Only some angles are compared"""
+    source, detector, n = fan(N)
+    m = 2 * Nz
+    every = slice(None, None, len(ANGLES) // 10)
+
+    def analytical(sign, flip_u, flip_v, offset):
+        α = (sign * ANGLES[every] + offset)[:, None, None]
+        u = (np.arange(n) - (n - 1) / 2)[None, None] * (-1 if flip_u else 1)
+        v = (np.arange(m) - (m - 1) / 2)[None, :, None] * (-1 if flip_v else 1)
+        s, c, D = np.sin(α), np.cos(α), source + detector
+        length = np.sqrt(D**2 + u**2 + v**2)
+        result = 0
+        for a, x0, y0, z0, σ in CONE_BLOBS:
+            σ = σ * Nz
+            # position in the rotated coordinate system: distance to the source along the axis, and the other two
+            p, q, r = source - N * (x0 * c + y0 * s), N * (y0 * c - x0 * s), Nz * z0
+            along = (p * D + q * u + r * v) / length
+            result = result + a * np.sqrt(2 * np.pi) * σ * np.exp(-np.maximum(p**2 + q**2 + r**2 - along**2, 0) / (2 * σ**2))
+        return result
+
+    y = sinogram[every]
+    candidates = (analytical(sign, flip_u, flip_v, k * np.pi / 2) for sign in (1, -1) for flip_u in (0, 1) for flip_v in (0, 1) for k in range(4))
+    return min(np.linalg.norm(y - c) / np.linalg.norm(c) for c in candidates)
 
 
 def phantom(N, Nz):
@@ -62,9 +97,10 @@ def error(sinogram, N, geometry):
     return min(np.linalg.norm(sinogram - c) / np.linalg.norm(c) for c in candidates)
 
 
-def enough_memory(N, Nz, gpu):
+def enough_memory(N, Nz, gpu, cone=False):
     """False if more than half of the free memory of the computer or the GPU might be required"""
-    required = 12 * 4 * (N**2 + 2 * N * N_ANGLES) * Nz
+    # The cone beam has twice as many rows. There is no loop with copies, so fewer arrays are required
+    required = 5 * 4 * (N**2 + 4 * N * N_ANGLES) * Nz if cone else 12 * 4 * (N**2 + 2 * N * N_ANGLES) * Nz
     with open("/proc/meminfo") as file:
         free = next(int(line.split()[1]) * 1024 for line in file if line.startswith("MemAvailable"))
     if gpu:
@@ -104,6 +140,13 @@ def torch_radon_operators(N, Nz, geometry):
     """slices are the batch dimension"""
     import torch
     import torch_radon
+    if geometry == "cone":
+        source, detector, n = fan(N)
+        volume = torch_radon.Volume3D()
+        volume.set_size(Nz, N, N)
+        radon = torch_radon.ConeBeam(n, torch.tensor(ANGLES, device="cuda"), source, detector, 2 * Nz, 1.0, 1.0, volume=volume)
+        # shape of the sinogram (angles, rows, columns)
+        return radon.forward, radon.backward, lambda y: y
     volume = torch_radon.Volume2D()
     volume.set_size(N, N)
     angles = torch.tensor(ANGLES, device="cuda")
@@ -118,19 +161,25 @@ def torch_radon_operators(N, Nz, geometry):
 
 def torch_radon_half_operators(N, Nz, geometry):
     """The textures only store 16 bit. Numbers above 65504 overflow, so in general the arrays have to be scaled"""
-    # 4 slices share one texture
-    return torch_radon_operators(N, Nz, geometry) if Nz % 4 == 0 else None
+    # 4 slices share one texture. For the cone beam it would be 4 volumes
+    return torch_radon_operators(N, Nz, geometry) if geometry != "cone" and Nz % 4 == 0 else None
 
 
 def astra_operators(N, Nz, geometry):
     import astra
     import astra.experimental as experimental
     import torch
-    if geometry == "parallel" and Nz > 1:
+    if geometry == "cone" or geometry == "parallel" and Nz > 1:
         volume = astra.create_vol_geom(N, N, Nz)
-        projection = astra.create_proj_geom("parallel3d", 1.0, 1.0, Nz, N, ANGLES)
+        if geometry == "cone":
+            source, detector, n = fan(N)
+            m = 2 * Nz
+            projection = astra.create_proj_geom("cone", 1.0, 1.0, m, n, ANGLES, source, detector)
+        else:
+            m, n = Nz, N
+            projection = astra.create_proj_geom("parallel3d", 1.0, 1.0, m, n, ANGLES)
         projector = astra.create_projector("cuda3d", projection, volume)
-        sinogram = torch.empty((Nz, N_ANGLES, N), device="cuda")
+        sinogram = torch.empty((m, N_ANGLES, n), device="cuda")
         img = torch.empty((Nz, N, N), device="cuda")
 
         def forward(x):
@@ -140,7 +189,7 @@ def astra_operators(N, Nz, geometry):
         def backward(y):
             experimental.direct_BP3D(projector, img, y)
             return img
-        return forward, backward, lambda y: y[0]
+        return forward, backward, lambda y: y.permute(1, 0, 2) if geometry == "cone" else y[0]
 
     # The fan beam geometry is only available in 2D
     volume = astra.create_vol_geom(N, N)
@@ -169,6 +218,19 @@ def astra_operators(N, Nz, geometry):
 def tigre_operators(projection_type):
     def operators(N, Nz, geometry):
         import tigre
+        if geometry == "cone":
+            source, detector, n = fan(N)
+            geo = tigre.geometry(mode="cone", default=False)
+            geo.DSO, geo.DSD = float(source), float(source + detector)
+            geo.nVoxel = np.array([Nz, N, N])
+            geo.dVoxel = np.ones(3)
+            geo.sVoxel = geo.nVoxel * geo.dVoxel
+            geo.nDetector = np.array([2 * Nz, n])
+            geo.dDetector = np.ones(2)
+            geo.sDetector = geo.nDetector * geo.dDetector
+            geo.offOrigin, geo.offDetector, geo.accuracy = np.zeros(3), np.zeros(2), 0.5
+            return (lambda x: tigre.Ax(x, geo, ANGLES, projection_type),
+                    lambda y: tigre.Atb(y, geo, ANGLES, "matched"), lambda y: y)
         if geometry != "parallel":
             return None
         geo = tigre.geometry(mode="parallel", nVoxel=np.array([Nz, N, N]))
@@ -186,16 +248,21 @@ def leap_operators(N, Nz, geometry):
     leap = tomographicModels()
     leap.set_gpu(0)
     degrees = leap.setAngleArray(N_ANGLES, 360.0)
+    m = Nz
     if geometry == "parallel":
         n = N
-        leap.set_parallelbeam(N_ANGLES, Nz, n, 1.0, 1.0, 0.5 * (Nz - 1), 0.5 * (n - 1), degrees)
+        leap.set_parallelbeam(N_ANGLES, m, n, 1.0, 1.0, 0.5 * (m - 1), 0.5 * (n - 1), degrees)
+    elif geometry == "cone":
+        source, detector, n = fan(N)
+        m = 2 * Nz
+        leap.set_conebeam(N_ANGLES, m, n, 1.0, 1.0, 0.5 * (m - 1), 0.5 * (n - 1), degrees, source, source + detector)
     else:
         source, detector, n = fan(N)
         leap.set_fanbeam(N_ANGLES, Nz, n, 1.0, 1.0, 0.5 * (Nz - 1), 0.5 * (n - 1), degrees, source, source + detector)
     leap.set_volume(N, N, Nz, 1.0, 1.0)
-    sinogram = torch.empty((N_ANGLES, Nz, n), device="cuda")
+    sinogram = torch.empty((N_ANGLES, m, n), device="cuda")
     img = torch.empty((Nz, N, N), device="cuda")
-    return lambda x: leap.project(sinogram, x), lambda y: leap.backproject(y, img), lambda y: y[:, 0]
+    return lambda x: leap.project(sinogram, x), lambda y: leap.backproject(y, img), lambda y: y if geometry == "cone" else y[:, 0]
 
 
 def benchmark_gpu(libraries):
@@ -203,10 +270,10 @@ def benchmark_gpu(libraries):
     # an error instead of a full GPU
     torch.cuda.set_per_process_memory_fraction(0.6)
     sync = torch.cuda.synchronize
-    for N, Nz in SIZES:
-        if not enough_memory(N, Nz, True):
-            continue
-        for geometry in ("parallel", "fan"):
+    for sizes, geometries in ((SIZES, ("parallel", "fan")), (CONE_SIZES, ("cone",))):
+        for (N, Nz), geometry in ((size, geometry) for size in sizes for geometry in geometries):
+            if "cone" in sys.argv and geometry != "cone" or not enough_memory(N, Nz, True, geometry == "cone"):
+                continue
             for name, operators in libraries:
                 try:
                     ops = operators(N, Nz, geometry)
@@ -217,9 +284,10 @@ def benchmark_gpu(libraries):
                     continue
                 forward, backward, first_slice = ops
                 dtype = torch.float16 if operators is torch_radon_half_operators else torch.float32
-                x = torch.tensor(phantom(N, Nz), device="cuda", dtype=dtype)
-                y = forward(x)
-                err = error(first_slice(y).float().cpu().numpy(), N, geometry)
+                x = torch.tensor(phantom_cone(N, Nz) if geometry == "cone" else phantom(N, Nz), device="cuda", dtype=dtype)
+                y = first_slice(forward(x)).float().cpu().numpy()
+                err = error_cone(y, N, Nz) if geometry == "cone" else error(y, N, geometry)
+                del y
                 # adjoint
                 torch.manual_seed(0)
                 x = torch.randn((Nz, N, N), device="cuda").to(dtype)

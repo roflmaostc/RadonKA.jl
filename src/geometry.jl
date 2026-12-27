@@ -1,4 +1,4 @@
-export RadonGeometry, RadonParallelCircle, RadonFlexibleCircle, RadonParallelRectangle, RadonFlexibleRectangle
+export RadonGeometry, RadonParallelCircle, RadonFlexibleCircle, RadonParallelRectangle, RadonFlexibleRectangle, RadonFlexibleCone
 
 """
     abstract type RadonGeometry end
@@ -10,9 +10,12 @@ List of geometries:
 * [`RadonFlexibleCircle`](@ref)
 * [`RadonParallelRectangle`](@ref)
 * [`RadonFlexibleRectangle`](@ref)
+* [`RadonFlexibleCone`](@ref)
 
 The circles only consider the part of a quadratic image within the largest circle around the center.
 The rectangles consider all pixels of an image with an arbitrary size.
+For all of them, the rays are perpendicular to the rotational axis, so each slice of a 3D array is independent. 
+The rays of a cone pass several slices.
 
 See [`radon`](@ref) and [`backproject`](@ref) how to apply.
 """
@@ -201,9 +204,83 @@ RadonFlexibleRectangle(size::NTuple{2, Integer}, in_height, out_height; kwargs..
 RadonFlexibleRectangle(N::Integer, args...; kwargs...) = RadonFlexibleRectangle((N, N), args...; kwargs...)
 
 
+"""
+    RadonFlexibleCone(size, in_points, out_points, weights; center, distance)
+
+Arbitrary rays through a 3D volume, e.g. for cone beam tomography. In contrast to all other geometries, a ray can pass several slices of the volume.
+
+Each ray is a straight line through two points. The first point is on the plane which has the distance
+`distance[1]` to the rotational axis, on the side where the rays enter. The second one is on the plane with the distance `distance[2]` on the opposite side.
+
+- `size` is a tuple with the size of the input array for `radon`.
+- `in_points` is a tuple `(height, z)` with the position of each ray on the first plane, with respect to the center of rotation. 
+  `height` is the same direction as for [`RadonFlexibleRectangle`](@ref), and `z` is the direction of the rotational axis.
+- `out_points` is the tuple `(height, z)` for the second plane.
+- `weights` can weight each of the rays with different strength. The default is 1.
+- `center` is the center of rotation in pixels. The values do not need to be integers. Per default `center = size .÷ 2 .+ 1`
+- `distance` is a tuple with both distances, or a single number if they are the same. The default is half of the diagonal of a slice.
+  The full line through both points is considered, even if a point is within the volume.
+
+`height`, `z` and `weights` are matrices with the size `(n, m)` of the detector, the sinogram has the size `(n, length(angles), m)`.
+They are broadcasted, so a number is the same for all rays, and a vector for the height and a row vector for z 
+describe a regular detector.
+
+A cone beam with a point source and a flat detector with `401 × 201` pixels, where the source has a distance of 1000 pixels to the rotational axis, and the 
+detector 500 pixels: 
+`RadonFlexibleCone((200, 200, 100), (0, 0), (-200:200, (-100:100)'), distance=(1000, 500))`
+
+See [`radon`](@ref) and [`backproject`](@ref) how to apply. 
+Without `μ`, `backproject` is much faster on a GPU if the rays form such a regular grid, i.e. if `height` only depends on the first dimension, and `z` is 
+equally spaced along the second one.
+
+# Example
+```jldoctest
+julia> geometry = RadonFlexibleCone((4, 4, 4), (0, 0), (-1:1, (-1:0)'), distance=100);
+
+julia> sinogram = radon(ones(4, 4, 4), [0, π/2]; geometry);
+
+julia> size(sinogram)
+(3, 2, 2)
+```
+"""
+struct RadonFlexibleCone{I <: Tuple{Any, Any}, O <: Tuple{Any, Any}, W} <: RadonGeometry
+    size::NTuple{3, Int}
+    in_points::I
+    out_points::O
+    weights::W
+    center::NTuple{3, Float64}
+    distance::NTuple{2, Float64}
+    detector_size::NTuple{2, Int}
+
+    function RadonFlexibleCone(size::NTuple{3, Integer}, in_points::Tuple{Any, Any}, out_points::Tuple{Any, Any}, weights=1; 
+                               center=_default_center(size), distance=hypot(size[1], size[2]) / 2)
+        all(>(0), size) || throw(ArgumentError("the size of the volume has to be positive, but is $size"))
+        length(center) == 3 || throw(ArgumentError("center requires three values, but is $center"))
+        distance = distance isa Number ? (distance, distance) : Tuple(distance)
+        sum(distance) > 0 || throw(ArgumentError("the sum of both distances has to be positive, but they are $distance"))
+        arrays = (in_points..., out_points..., weights)
+        all(x -> x isa Number || ndims(x) ≤ 2, arrays) || throw(ArgumentError("the points and weights have to be numbers, vectors or matrices"))
+        detector_axes = try
+            Broadcast.broadcast_shape(map(axes, arrays)...)
+        catch
+            throw(DimensionMismatch("the sizes of the points and weights $(map(Base.size, arrays)) do not fit together. " * 
+                                    "They have to be broadcastable to the size of the detector. For a regular detector, the height is a vector and z a row vector like `z'`"))
+        end
+        detector_size = (map(length, detector_axes)..., 1, 1)[1:2]
+        return new{typeof(in_points), typeof(out_points), typeof(weights)}(size, in_points, out_points, weights, Tuple(center), distance, detector_size)
+    end
+end
+
+
 # size of the image
 _image_size(geometry::Union{RadonParallelCircle, RadonFlexibleCircle}) = (geometry.N, geometry.N)
 _image_size(geometry::Union{RadonParallelRectangle, RadonFlexibleRectangle}) = geometry.size
+
+# size of the 3D arrays, where `Nz` is the third dimension of the other array. Only the cone does not need it
+_volume_size(geometry::RadonGeometry, Nz) = (_image_size(geometry)..., Nz)
+_volume_size(geometry::RadonFlexibleCone, Nz) = geometry.size
+_sinogram_size(geometry::RadonGeometry, n_angles, Nz) = (length(geometry.in_height), n_angles, Nz)
+_sinogram_size(geometry::RadonFlexibleCone, n_angles, Nz) = (geometry.detector_size[1], n_angles, geometry.detector_size[2])
 
 const RadonCircle = Union{RadonParallelCircle, RadonFlexibleCircle}
 const RadonRectangle = Union{RadonParallelRectangle, RadonFlexibleRectangle}
