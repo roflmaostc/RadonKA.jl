@@ -13,6 +13,7 @@ On Linux, from this folder:
 ./run.sh gpu                # only GPU, or only `cpu`
 ./run.sh gpu full           # the sizes of the documentation
 ```
+With an AMD GPU, only RadonKA.jl is measured, because the other GPU libraries require CUDA.
 The output is printed and saved in `results/`. Libraries which are not installed are skipped.
 All environments are in `.envs/`, delete this folder to remove them.
 
@@ -45,7 +46,7 @@ The small arrays are good to check that everything works, but the differences be
 | `common.jl` | sizes, timing and memory checks for the Julia scripts |
 | `environments/` | versions of the Python libraries |
 
-Each script also runs on its own, for example `julia --project=. -t auto comparison.jl cuda full`.
+Each script also runs on its own, for example `julia --project=. -t auto comparison.jl cuda full`, or `amdgpu` instead of `cuda` for an AMD GPU.
 Add `cone` to `comparison.jl` or `comparison.py` to measure only the cone beams.
 
 The test suite compares the results with ASTRA, scikit-image and SciPy as well, see [`test/references.jl`](../test/references.jl).

@@ -96,8 +96,14 @@ OUTPUT="results/$(date +%Y-%m-%d_%H-%M-%S)${FULL:+_full}.md"
             run "GPU: printing, Dr.TVAM" tvam printing.py $FULL
             run "GPU: printing, RadonKA.jl" julia printing.jl cuda $FULL
             run "GPU: in-place, gradients and memory" julia features.jl cuda $FULL
+        elif [[ "$(rocminfo 2> /dev/null)" =~ Device\ Type:\ *GPU ]]; then
+            # the other libraries require CUDA
+            run "GPU: RadonKA.jl" julia comparison.jl amdgpu $FULL
+            run "GPU: geometries" julia geometries.jl amdgpu $FULL
+            run "GPU: printing, RadonKA.jl" julia printing.jl amdgpu $FULL
+            run "GPU: in-place and gradients" julia features.jl amdgpu $FULL
         else
-            echo -e "\nNo NVIDIA GPU found"
+            echo -e "\nNo NVIDIA or AMD GPU found"
         fi
     fi
 } | tee "$OUTPUT"

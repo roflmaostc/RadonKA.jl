@@ -1,6 +1,6 @@
 # RadonKA.jl part of the comparison with other libraries, see `comparison.py`. The arrays and geometries are the same.
 #
-#   julia --project=benchmark -t auto benchmark/comparison.jl [cuda] [full] [cone]
+#   julia --project=benchmark -t auto benchmark/comparison.jl [cuda|amdgpu] [full] [cone]
 #
 # With `cone`, only the cone beam is measured.
 
