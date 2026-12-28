@@ -7,7 +7,7 @@
 * **Half precision:** torch-radon with `Float16` is faster than RadonKA.jl with `Float32`, see [below](#Half-precision).
 * **CPU:** RadonKA.jl is more than 100 times faster than ASTRA, scikit-image and SciPy for 3D volumes. They only use a single thread, but it is also faster with one thread.
 
-All benchmarks were done with an AMD Ryzen 9 5900X (24 threads) and a NVIDIA GeForce RTX 3060 on Ubuntu, with `Float32` and 500 angles.
+Unless noted otherwise, all benchmarks were done with an AMD Ryzen 9 5900X (24 threads) and a NVIDIA GeForce RTX 3060 on Ubuntu, with `Float32` and 500 angles.
 RadonKA.jl was used with Julia 1.13.5 and CUDA.jl 6.6. The 2D image has the size `(1920, 1920)` and the 3D volume the size `(512, 512, 100)`.
 
 
@@ -86,6 +86,22 @@ torch-radon can also store the arrays with 16 bit (`Float16`). RadonKA.jl was me
 
 The additional relative error is only about 0.03 %, but values above 65504 overflow. The arrays have to be scaled, and the number of slices has to be a multiple of 4.
 
+### AMD GPU
+RadonKA.jl also runs on AMD GPUs with [AMDGPU.jl](https://github.com/JuliaGPU/AMDGPU.jl), the other GPU libraries of this page require CUDA.
+The arrays and geometries are the ones from above:
+
+| | Array | Radon, RTX 3060 | Radon, RX 7900 XT | Backprojection, RTX 3060 | Backprojection, RX 7900 XT |
+|:---|:---|---:|---:|---:|---:|
+| Parallel beam | `(1920, 1920)` | 7.9 ms | 2.9 ms | 8.6 ms | 3.1 ms |
+| Parallel beam | `(512, 512, 100)` | 28.6 ms | 13.8 ms | 33.5 ms | 10.8 ms |
+| Fan beam | `(1920, 1920)` | 12.5 ms | 4.8 ms | 49.0 ms | 19.6 ms |
+| Fan beam | `(512, 512, 100)` | 46.9 ms | 21.4 ms | 92.7 ms | 31.9 ms |
+| Cone beam | `(512, 512, 100)` | 166.1 ms | 69.9 ms | 292.6 ms | 161.1 ms |
+| Cone beam | `(256, 256, 256)` | 177.4 ms | 84.5 ms | 172.8 ms | 111.8 ms |
+
+The adjoint mismatch is < 0.01 % for all of them. The AMD Radeon RX 7900 XT was used with an AMD Ryzen 9 9900X, Julia 1.13.3 and AMDGPU.jl 2.13 on openSUSE,
+and it was also connected to the display.
+
 ### CPU, parallel beam
 | | Radon 2D | Backprojection 2D | Radon 3D | Backprojection 3D |
 |:---|---:|---:|---:|---:|
@@ -130,6 +146,27 @@ The rectangular geometries did not exist before. *Vial* are parallel rays which 
 | `RadonFlexibleRectangle` | constant | 36.3 ms | 74.8 ms |
 | `RadonFlexibleRectangle` | array | 115.7 ms | 295.0 ms |
 
+### AMD GPU
+The same with an AMD Radeon RX 7900 XT:
+
+| Geometry | `μ` | Radon | Backprojection |
+|:---|:---|---:|---:|
+| `RadonParallelCircle` | - | 153.1 ms → 12.6 ms (12x) | 424.7 ms → 10.2 ms (42x) |
+| `RadonParallelCircle` | constant | 179.2 ms → 15.8 ms (11x) | 432.2 ms → 13.7 ms (31x) |
+| `RadonParallelCircle` | array | 320.5 ms → 43.1 ms (7.4x) | 626.4 ms → 94.7 ms (6.6x) |
+| `RadonFlexibleCircle` | - | 159.1 ms → 14.2 ms (11x) | 473.3 ms → 21.8 ms (22x) |
+| `RadonFlexibleCircle` | constant | 193.0 ms → 17.7 ms (11x) | 482.5 ms → 29.3 ms (16x) |
+| `RadonFlexibleCircle` | array | 333.5 ms → 48.0 ms (6.9x) | 690.3 ms → 112.5 ms (6.1x) |
+| `RadonFlexibleCircle`, vial | - | 161.1 ms → 14.9 ms (11x) | 477.8 ms → 25.4 ms (19x) |
+| `RadonFlexibleCircle`, vial | constant | 198.1 ms → 18.7 ms (11x) | 489.6 ms → 34.2 ms (14x) |
+| `RadonFlexibleCircle`, vial | array | 311.1 ms → 50.8 ms (6.1x) | 687.6 ms → 133.4 ms (5.2x) |
+| `RadonParallelRectangle` | - | 14.1 ms | 10.9 ms |
+| `RadonParallelRectangle` | constant | 17.7 ms | 17.6 ms |
+| `RadonParallelRectangle` | array | 49.2 ms | 106.9 ms |
+| `RadonFlexibleRectangle` | - | 15.9 ms | 22.5 ms |
+| `RadonFlexibleRectangle` | constant | 19.6 ms | 33.1 ms |
+| `RadonFlexibleRectangle` | array | 54.1 ms | 127.9 ms |
+
 ### CPU
 | Geometry | `μ` | Radon | Backprojection |
 |:---|:---|---:|---:|
@@ -164,6 +201,8 @@ The dose of both programs differs by 0.06 % (index matched) and 0.26 % (vial).
 
 Dr.TVAM can also simulate scattering, reflections and vials with other shapes, which is not possible with RadonKA.jl.
 See [Refraction at a glass vial](geometries.md#Refraction-at-a-glass-vial) for the geometry.
+
+On an AMD Radeon RX 7900 XT, RadonKA.jl needs 14.2 ms (index matched) and 32.8 ms (vial) for the print, and 14.9 ms and 17.2 ms for the adjoint.
 
 
 ## What limits the performance?

@@ -1,7 +1,7 @@
 # Tomographic volumetric printing, see `printing.py` for the same with Dr.TVAM.
 # If `printing.py` was started before, the dose of both programs is compared.
 #
-#   julia --project=benchmark -t auto benchmark/printing.jl [cuda] [full]
+#   julia --project=benchmark -t auto benchmark/printing.jl [cuda|amdgpu] [full]
 
 include("common.jl")
 

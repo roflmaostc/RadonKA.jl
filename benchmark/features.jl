@@ -1,6 +1,6 @@
 # In-place versions, gradients, and how much of the memory bandwidth of the GPU is used.
 #
-#   julia --project=benchmark -t auto benchmark/features.jl [cuda] [full]
+#   julia --project=benchmark -t auto benchmark/features.jl [cuda|amdgpu] [full]
 
 include("common.jl")
 using DifferentiationInterface
@@ -11,6 +11,8 @@ const angles = collect(Float32, range(0, 2π, n_angles + 1)[1:end-1])
 if use_cuda
     # macros of CUDA.jl are only available if it is loaded
     @eval allocated(f) = Base.format_bytes(CUDA.@allocated f())
+elseif use_amdgpu
+    @eval allocated(f) = Base.format_bytes(AMDGPU.@allocated f())
 else
     allocated(f) = Base.format_bytes(@allocated f())
 end
@@ -36,8 +38,10 @@ function benchmark_gradient(x)
     println("| Gradient of `sum(abs2, radon(x, angles) .- y)` | Time |")
     println("|------------------------------------------------|------|")
     println("| radon + backproject | $(format(ideal)) |")
-    backends = Pair{String, Any}["Zygote" => AutoZygote(), "Mooncake" => AutoMooncake()]
-    use_cuda || push!(backends, "Enzyme" => AutoEnzyme(mode=Enzyme.Reverse, function_annotation=Enzyme.Const))
+    backends = Pair{String, Any}["Zygote" => AutoZygote()]
+    # Mooncake does not support ROCArray
+    use_amdgpu || push!(backends, "Mooncake" => AutoMooncake())
+    use_gpu || push!(backends, "Enzyme" => AutoEnzyme(mode=Enzyme.Reverse, function_annotation=Enzyme.Const))
     for (name, backend) in backends
         prep = prepare_gradient(loss, backend, x, Constant(y), Constant(angles))
         t = minimum_time(() -> gradient(loss, prep, backend, x, Constant(y), Constant(angles)))

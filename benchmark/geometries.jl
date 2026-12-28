@@ -1,7 +1,7 @@
 # Compares `radon` and `backproject` with the straightforward reference implementation in `src/reference.jl` (version 0.6.3)
 # for all geometries, without absorption, with a constant and with an array.
 #
-#   julia --project=benchmark -t auto benchmark/geometries.jl [cuda] [full]
+#   julia --project=benchmark -t auto benchmark/geometries.jl [cuda|amdgpu] [full]
 
 include("common.jl")
 
